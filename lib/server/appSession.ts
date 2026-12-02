@@ -61,7 +61,7 @@ function createTransientGuestSession(decoded: DecodedIdToken) {
   } satisfies AppUserSession;
 }
 
-export async function requireAppUser(req: NextRequest) {
+export async function requireAppUser(req: NextRequest, options: { allowUnverifiedEmail?: boolean } = {}) {
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader?.startsWith("Bearer ")) {
@@ -73,6 +73,20 @@ export async function requireAppUser(req: NextRequest) {
   try {
     const token = authHeader.split("Bearer ")[1];
     const decoded = await getAdminAuth().verifyIdToken(token);
+    const unverifiedEmail = decoded.firebase.sign_in_provider !== "anonymous"
+      && Boolean(decoded.email) && decoded.email_verified !== true;
+    if (unverifiedEmail) {
+      if (options.allowUnverifiedEmail) {
+        // Account deletion must remain available, but an unverified email must
+        // never resolve or merge another user's canonical membership account.
+        return { user: { ...createTransientGuestSession(decoded),
+          email: normalizeEmail(decoded.email), name: decoded.name ?? null, tier: "free" as const } };
+      }
+      return { response: NextResponse.json({
+        error: "Verify your email before accessing your account. Open the verification link and sign in again.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
+      }, { status: 403 }) };
+    }
     const userRef = getAdminDb().collection("users").doc(decoded.uid);
     const userDoc = await userRef.get();
     const isAnonymousWithoutEmail =

@@ -40,6 +40,13 @@ function parseSubmission(value: unknown) {
   const input = record(value);
   if (!["mock", "viva", "webapp", "app"].includes(text(input.kind))) throw new FeedbackError("Choose a valid feedback kind.");
   const kind = input.kind as ExperienceFeedbackKind;
+  const report = input.contentReport === undefined ? null : record(input.contentReport);
+  if (report && (kind !== "app" || !["offensive", "unsafe", "inaccurate", "other"].includes(text(report.reason))
+    || !["viva", "viva-report"].includes(text(report.surface))
+    || typeof report.details !== "string" || text(report.details).length < 10 || text(report.details).length > 1500
+    || report.caseId !== undefined && (typeof report.caseId !== "string" || !/^[^/\\\u0000-\u001f]{1,180}$/.test(report.caseId)))) {
+    throw new FeedbackError("Choose a report reason and describe the AI content in 10 to 1,500 characters.");
+  }
   const submissionId = text(input.submissionId);
   if (!/^[a-zA-Z0-9_-]{8,128}$/.test(submissionId)) throw new FeedbackError("A valid submissionId is required.");
   const assessment = kind === "mock" || kind === "viva";
@@ -50,14 +57,19 @@ function parseSubmission(value: unknown) {
     ratings.questions = rating(input.questionsRating, "Questions rating");
     ratings.appExperience = rating(input.appRating, "App experience rating");
   } else if (kind === "viva") ratings.overallViva = rating(input.vivaRating, "Viva rating");
-  else ratings.appExperience = rating(input.appRating, "App experience rating");
+  else if (!report) ratings.appExperience = rating(input.appRating, "App experience rating");
   const reason = optionalComment(input.reason);
-  const comment = optionalComment(input.comment);
+  const comment = report
+    ? `[AI content report]\nReason: ${text(report.reason)}\nLocation: ${text(report.surface)}${report.caseId ? `\nCase: ${text(report.caseId)}` : ""}\n\n${text(report.details)}`
+    : optionalComment(input.comment);
   const candidate = record(input.candidate);
   const name = text(candidate.name);
   const email = emailOf(candidate.email);
   if (name.length > 160 || email.length > 254 || email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FeedbackError("Candidate details are invalid.");
-  return { kind, submissionId, contextId, ratings, reason: kind === "mock" && ratings.questions < 3 ? reason : null, comment, candidate: { name, email } };
+  return { kind, submissionId, contextId, ratings,
+    reason: kind === "mock" && ratings.questions < 3 ? reason : null,
+    comment, contentReport: report ? { reason: text(report.reason), surface: text(report.surface), caseId: text(report.caseId) || null, details: text(report.details) } : null,
+    candidate: { name, email } };
 }
 
 async function feedbackContext(input: ReturnType<typeof parseSubmission>, user: AppUserSession | null, email: string) {
@@ -91,6 +103,7 @@ async function feedbackContext(input: ReturnType<typeof parseSubmission>, user: 
 export async function submitExperienceFeedback(value: unknown, options: { platform: FeedbackPlatform; user: AppUserSession | null }) {
   const input = parseSubmission(value);
   if (input.kind === "app" && options.platform !== "mobile") throw new FeedbackError("Mobile app feedback requires the mobile platform.");
+  if (input.contentReport && !options.user) throw new FeedbackError("Sign in to report AI content.", 401);
   const email = emailOf(options.user?.email || input.candidate.email);
   const contextTitle = await feedbackContext(input, options.user, email);
   const category: FeedbackCategory = options.platform === "mobile" ? "app" : input.kind;
@@ -101,9 +114,10 @@ export async function submitExperienceFeedback(value: unknown, options: { platfo
     if ((await transaction.get(ref)).exists) return { alreadyRecorded: true };
     transaction.create(ref, {
       submissionId: input.submissionId, category, kind: input.kind, platform: options.platform,
-      contextId: input.contextId, contextTitle,
+      contextId: input.contextId, contextTitle: input.contentReport ? "AI content report" : contextTitle,
       candidate: { uid: options.user?.uid || null, name: text(options.user?.name || input.candidate.name) || null, email: email || null },
       ratings: input.ratings, reason: input.reason, comment: input.comment,
+      ...(input.contentReport ? { contentReport: input.contentReport } : {}),
       submittedAt: new Date().toISOString(),
     });
     return { alreadyRecorded: false };

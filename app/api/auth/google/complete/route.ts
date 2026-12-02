@@ -18,6 +18,9 @@ export async function POST(req: NextRequest) {
 
     const token = authHeader.split("Bearer ")[1];
     const decoded = await getAdminAuth().verifyIdToken(token);
+    if (decoded.email_verified !== true || !decoded.firebase.identities?.["google.com"]?.length) {
+      return NextResponse.json({ error: "Sign in with a verified Google account to continue." }, { status: 403 });
+    }
     const normalizedEmail = normalizeEmail(decoded.email);
 
     if (!normalizedEmail) {

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import QuestionImageField from "@/components/questions/QuestionImageField";
+import QuestionBankPdfExport from "@/components/questions/QuestionBankPdfExport";
 
 interface Question {
   id: string;
@@ -358,7 +359,7 @@ export default function BankQuestionsPage() {
         </DialogContent>
       </Dialog>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Link
             href="/dashboard/content/questions"
@@ -375,7 +376,10 @@ export default function BankQuestionsPage() {
           </Badge>
         </div>
 
-        <p className="text-muted-foreground">{questions.length} Questions</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <p className="text-muted-foreground">{questions.length} Questions</p>
+          <QuestionBankPdfExport bankId={bankId} bankTitle={bankTitle} disabled={!questions.length} />
+        </div>
       </div>
 
       {questions.length === 0 && (

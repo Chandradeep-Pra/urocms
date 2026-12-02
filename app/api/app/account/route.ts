@@ -3,7 +3,7 @@ import { requireAppUser } from "@/lib/server/appSession";
 import { deleteAppAccount } from "@/lib/server/accountDeletionService";
 
 export async function DELETE(req: NextRequest) {
-  const auth = await requireAppUser(req);
+  const auth = await requireAppUser(req, { allowUnverifiedEmail: true });
   if ("response" in auth) return auth.response;
 
   try {
@@ -14,7 +14,7 @@ export async function DELETE(req: NextRequest) {
 
     if (authAgeSeconds === null || authAgeSeconds > 300) {
       return NextResponse.json(
-        { error: "Please verify your password again before deleting your account." },
+        { error: "Please verify your sign-in again before deleting your account." },
         { status: 401 }
       );
     }

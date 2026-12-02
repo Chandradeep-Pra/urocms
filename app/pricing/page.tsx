@@ -384,7 +384,7 @@ export default async function PricingPage() {
             </p>
 
             <h1 className="mt-4 text-4xl font-semibold tracking-[-0.05em] text-[#071014] sm:text-6xl">
-              Urologics FRCS Plans
+              FRCS Urologics Plans
             </h1>
 
           </div>
