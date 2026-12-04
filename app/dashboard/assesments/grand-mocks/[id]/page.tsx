@@ -439,7 +439,7 @@ export default function GrandMockDetailsPage() {
               
               
             </div>
-            <MockAttemptsTable rows={mock.attemptRows} />
+            <MockAttemptsTable rows={mock.attemptRows} mockId={mock.id} endTime={mock.endTime} />
           </section>
         </div>
 

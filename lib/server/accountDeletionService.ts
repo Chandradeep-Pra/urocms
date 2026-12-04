@@ -1,4 +1,4 @@
-import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
+import { getAdminAuth, getAdminDb, getResolvedAdminStorageBucket } from "@/lib/firebaseAdmin";
 
 const USER_SCOPED_ITEM_COLLECTIONS = [
   "bookmarks",
@@ -29,6 +29,23 @@ async function deleteUserScopedDoc(collectionName: string, uid: string) {
   const docRef = getAdminDb().collection(collectionName).doc(uid);
   await deleteCollectionItems(docRef.collection("items"));
   await docRef.delete();
+}
+
+async function deleteCandidateCertificates(uid: string) {
+  const db = getAdminDb();
+  const records = await db.collection("users").doc(uid).collection("certificates").get();
+  if (records.empty) return;
+  const bucket = await getResolvedAdminStorageBucket();
+  for (const record of records.docs) {
+    const token = record.get("token");
+    const batch = db.batch();
+    if (typeof token === "string" && /^[a-f0-9]{32}$/.test(token)) {
+      await bucket.file("certificates/" + token + ".pdf").delete({ ignoreNotFound: true });
+      batch.delete(db.collection("certificateVerification").doc(token));
+    }
+    batch.delete(record.ref);
+    await batch.commit();
+  }
 }
 
 async function deleteAppDevicesForUid(uid: string) {
@@ -72,6 +89,7 @@ export async function deleteAppAccount(params: {
       getAdminDb().collection("users").doc(uid).delete(),
       getAdminDb().collection("userStats").doc(uid).delete(),
       deleteAppDevicesForUid(uid),
+      deleteCandidateCertificates(uid),
       ...USER_SCOPED_ITEM_COLLECTIONS.map((collectionName) =>
         deleteUserScopedDoc(collectionName, uid)
       ),

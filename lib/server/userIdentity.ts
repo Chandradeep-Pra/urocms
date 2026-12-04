@@ -131,6 +131,7 @@ async function mergeUserScopedData(fromUid: string, toUid: string) {
   if (!fromUid || !toUid || fromUid === toUid) return;
 
   await Promise.all([
+    moveCandidateCertificates(fromUid, toUid),
     copySubcollectionById({
       from: getVideoProgressCollection(fromUid),
       to: getVideoProgressCollection(toUid),
@@ -286,6 +287,21 @@ async function mergeUserScopedData(fromUid: string, toUid: string) {
     });
 
     await batch.commit();
+  }
+}
+
+async function moveCandidateCertificates(fromUid: string, toUid: string) {
+  const db = getAdminDb();
+  const users = db.collection("users");
+  const source = await users.doc(fromUid).collection("certificates").get();
+  for (const record of source.docs) {
+    const target = users.doc(toUid).collection("certificates").doc(record.id);
+    await db.runTransaction(async tx => {
+      const [current, destination] = await Promise.all([tx.get(record.ref), tx.get(target)]);
+      if (!current.exists || destination.exists) return;
+      tx.create(target, current.data()!);
+      tx.delete(record.ref);
+    });
   }
 }
 

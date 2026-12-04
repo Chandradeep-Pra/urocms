@@ -43,6 +43,41 @@ function escapeHtml(value: string) {
     .replace(/'/g, "&#039;");
 }
 
+export async function sendCertificateEmail(params: {
+  to: string;
+  name: string;
+  title: string;
+  token: string;
+  url: string;
+  attachment: Buffer;
+}) {
+  const { user, transporter } = createEmailTransporter();
+  const logoUrl = new URL("/logo.webp", params.url).href;
+  await transporter.sendMail({
+    from: `"Urologics" <${user}>`,
+    to: params.to,
+    subject: `Your Urologics certificate for ${params.title}`,
+    messageId: `<certificate-${params.token}@urologics.co.uk>`,
+    text: `Hi ${params.name},\n\nYour certificate for ${params.title} is attached. You can also find it in Profile → Certificates.\n\nVerify your certificate at ${params.url}\n\nUrologics`,
+    html: `
+      <div style="margin:0;background:#eefbff;padding:32px 16px;font-family:Arial,Helvetica,sans-serif;color:#071014;">
+        <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid rgba(15,120,150,0.14);border-radius:30px;overflow:hidden;box-shadow:0 18px 50px rgba(15,120,150,0.14);">
+          <div style="padding:30px 28px 20px;text-align:center;background:linear-gradient(135deg,#f0fdff,#ffffff);">
+            <img src="${escapeHtml(logoUrl)}" alt="Urologics" width="76" height="76" style="display:block;margin:0 auto 16px;border-radius:20px;object-fit:contain;" />
+            <h1 style="margin:0;font-size:28px;line-height:1.25;color:#071014;">Your certificate is ready</h1>
+          </div>
+          <div style="padding:18px 30px 32px;">
+            <p style="margin:0 0 18px;font-size:16px;line-height:1.75;">Hi ${escapeHtml(params.name)},</p>
+            <p style="margin:0;color:rgba(7,16,20,0.72);font-size:15px;line-height:1.75;">Your certificate for <strong>${escapeHtml(params.title)}</strong> is attached as a PDF. You can also download it from <strong>Profile → Certificates</strong> in the Urologics app.</p>
+            <a href="${escapeHtml(params.url)}" style="display:block;margin:28px 0 0;padding:16px 22px;border-radius:18px;background:#0f7896;color:#ffffff;text-align:center;text-decoration:none;font-weight:800;font-size:15px;">Verify certificate</a>
+          </div>
+        </div>
+      </div>
+    `,
+    attachments: [{ filename: "Urologics-Certificate.pdf", content: params.attachment, contentType: "application/pdf" }],
+  });
+}
+
 export async function sendBrandedPasswordResetEmail(params: {
   to: string;
   resetLink: string;

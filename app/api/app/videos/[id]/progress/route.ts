@@ -3,8 +3,10 @@ import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   getVideoProgressCollection,
   toPositiveNumber,
-  updateUserStats,
+  getUserStatsRef,
 } from "@/lib/server/candidateProgress";
+import { FieldValue } from "firebase-admin/firestore";
+import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 import { requireAppUser } from "@/lib/server/appSession";
 
 export async function POST(
@@ -38,65 +40,37 @@ export async function POST(
     }
 
     const progressRef = getVideoProgressCollection(auth.user.uid).doc(id);
-    const existingDoc = await progressRef.get();
-    const existing = existingDoc.exists ? existingDoc.data() ?? {} : {};
-    const percentComplete = Number(
-      Math.min(100, Math.max(0, (watchedSeconds / durationSeconds) * 100)).toFixed(2)
-    );
-    const completed = Boolean(body?.completed) || percentComplete >= 90;
-    const now = new Date().toISOString();
-    const videoData = videoDoc.data() ?? {};
-
-    await progressRef.set(
-      {
-        videoId: id,
-        sectionId: videoData.sectionId ?? null,
-        title: String(videoData.title ?? "Untitled Video"),
-        durationSeconds,
-        watchedSeconds,
-        lastPositionSeconds,
-        percentComplete,
-        completed,
-        bookmarked,
-        lastWatchedAt: now,
-        watchSessionsCount: Math.max(
-          1,
-          Number(existing.watchSessionsCount ?? 0) + (existingDoc.exists ? 0 : 1)
-        ),
-        updatedAt: now,
-      },
-      { merge: true }
-    );
-
-    const watchedDeltaMinutes = Math.max(
-      0,
-      (watchedSeconds - toPositiveNumber(existing.watchedSeconds)) / 60
-    );
-
-    await updateUserStats(auth.user.uid, (current) => ({
-      videosStarted: current.videosStarted + (existingDoc.exists ? 0 : 1),
-      videosCompleted:
-        current.videosCompleted +
-        (!existing.completed && completed ? 1 : 0),
-      totalWatchMinutes: Number(
-        Math.max(0, current.totalWatchMinutes + watchedDeltaMinutes).toFixed(2)
-      ),
-      lastActivityAt: now,
-    }));
-
-    return NextResponse.json({
-      success: true,
-      progress: {
-        videoId: id,
-        watchedSeconds,
-        lastPositionSeconds,
-        durationSeconds,
-        percentComplete,
-        completed,
-        bookmarked,
-        lastWatchedAt: now,
-      },
+    const video = videoDoc.data() ?? {};
+    const threshold = Boolean(body?.completed) || watchedSeconds / durationSeconds >= 0.9;
+    const access = threshold ? (await buildAppContentAccessContext(auth.user)).getVideoAccess({
+      id, sectionId: video.sectionId, effectiveAccessTier: video.effectiveAccessTier, accessTier: video.accessTier,
+    }) : null;
+    const canComplete = threshold && access?.allowed && access.mode === "full";
+    const stats = getUserStatsRef(auth.user.uid);
+    const progress = await getAdminDb().runTransaction(async tx => {
+      const existingDoc = await tx.get(progressRef);
+      const existing = existingDoc.data() ?? {};
+      const highestWatched = Math.max(toPositiveNumber(existing.watchedSeconds), watchedSeconds);
+      const completed = existing.completed === true || !!canComplete;
+      const now = new Date().toISOString();
+      const row = {
+        videoId: id, sectionId: video.sectionId ?? null, title: String(video.title ?? "Untitled Video"),
+        durationSeconds, watchedSeconds: highestWatched, lastPositionSeconds,
+        percentComplete: Math.min(100, Number((100 * highestWatched / durationSeconds).toFixed(2))),
+        completed, completedAt: completed ? existing.completedAt || (existing.completed && existing.lastWatchedAt) || now : null,
+        bookmarked: typeof body?.bookmarked === "boolean" ? bookmarked : !!existing.bookmarked,
+        lastWatchedAt: now, updatedAt: now, watchSessionsCount: Math.max(1, Number(existing.watchSessionsCount) || 0),
+      };
+      tx.set(progressRef, row, {merge:true});
+      tx.set(stats, {
+        videosStarted: FieldValue.increment(existingDoc.exists ? 0 : 1),
+        videosCompleted: FieldValue.increment(!existing.completed && completed ? 1 : 0),
+        totalWatchMinutes: FieldValue.increment((highestWatched - toPositiveNumber(existing.watchedSeconds)) / 60),
+        lastActivityAt: now, updatedAt: now,
+      }, {merge:true});
+      return row;
     });
+    return NextResponse.json({success:true, progress});
   } catch (error) {
     console.error("Video progress save error:", error);
     return NextResponse.json({ error: "Failed to save video progress" }, { status: 500 });
