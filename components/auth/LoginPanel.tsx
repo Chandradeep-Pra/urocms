@@ -24,10 +24,13 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth"
-import { Loader2 } from "lucide-react"
+import { Loader2, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import Image from "next/image"
+import Link from "next/link"
+import styles from "./LoginPanel.module.css"
+import AuthFormPages from "./AuthFormPages"
 import SignupFields from "@/components/auth/SignupFields"
 import PasswordInput from "@/components/auth/PasswordInput"
 import { validateSignup, type SignupErrors } from "@/lib/signupValidation"
@@ -84,6 +87,31 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 export default function LoginPanel({ initialMode = "login" }: { initialMode?: "login" | "signup" }) {
   const [mode, setModeState] = useState<"login" | "signup">(initialMode)
+  const screenRef = useRef<HTMLElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const previousMode = useRef(mode)
+
+  useEffect(() => {
+    // Some mobile browsers shrink only the visual viewport when the keyboard opens.
+    const viewport = window.visualViewport
+    const screen = screenRef.current
+    if (!viewport || !screen) return
+    const fitKeyboard = () => {
+      if (viewport.scale === 1) screen.style.setProperty("--login-height", `${viewport.height}px`)
+      else screen.style.removeProperty("--login-height")
+    }
+    fitKeyboard()
+    viewport.addEventListener("resize", fitKeyboard)
+    return () => viewport.removeEventListener("resize", fitKeyboard)
+  }, [])
+
+  useEffect(() => {
+    if (previousMode.current !== mode) {
+      previousMode.current = mode
+      headingRef.current?.focus({ preventScroll: true })
+    }
+  }, [mode])
+
   function setMode(next: "login" | "signup") {
     setModeState(next)
     const url = new URL(window.location.href)
@@ -302,41 +330,68 @@ export default function LoginPanel({ initialMode = "login" }: { initialMode?: "l
   }, [authUser, portalRole.checking, portalRole.error, portalRole.isAdmin, isBusy, routeAuthenticatedUser])
 
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-[#f3f5f7] p-3 text-[#102b48] sm:p-6">
-      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-[#0d2a48]/10 bg-white shadow-xl md:min-h-[620px] md:grid-cols-[0.9fr_1.1fr] lg:h-[min(760px,calc(100dvh-48px))]">
-        <section className="flex flex-col items-center justify-center bg-[#082443] px-8 py-6 text-center md:p-10">
-          <Image src="/logo.png" alt="Urologics — Dr Ankit Goel" width={500} height={500} priority className="h-24 w-24 object-contain md:h-auto md:w-full md:max-w-[330px]" />
-          <p className="mt-6 hidden text-sm tracking-wide text-[#e5d481] md:block">Your next chapter in urology.</p>
-        </section>
-        <section className="min-w-0 overflow-y-auto px-5 py-6 sm:px-9 md:flex md:flex-col md:py-8">
-          <div className="mx-auto my-auto w-full max-w-md space-y-5">
-            <header className="text-center"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9a7a26]">Welcome to Urologics</p><h1 className="mt-2 text-2xl font-semibold tracking-tight">{authUser ? "Welcome back" : mode === "login" ? "Sign in to your account" : "Create your account"}</h1></header>
+    <main ref={screenRef} className="relative h-[var(--login-height,100dvh)] overflow-hidden bg-white text-[#102b48]">
+      <div className={styles.closeCorner}>
+        <svg className={styles.cornerOutline} viewBox="0 0 76 76" preserveAspectRatio="none" fill="none" aria-hidden="true">
+          <path d="M0 .5 A16 16 0 0 1 16 16.5 V32 A28 28 0 0 0 44 60 H59.5 A16 16 0 0 1 75.5 76" stroke="#94a3b8" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <Link href="/" aria-label="Close and return to homepage" className="grid size-11 place-items-center rounded-full bg-[#082443] text-white hover:bg-[#123656] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#082443]">
+          <X size={20} strokeWidth={1.75} aria-hidden="true" />
+        </Link>
+      </div>
+      <div className="grid h-full grid-rows-[minmax(0,1fr)] md:grid-cols-[0.9fr_1.1fr]">
+        <div className="hidden items-center justify-center bg-[#082443] p-10 md:flex">
+          <Image src="/urologics-login-hd.webp" alt="Urologics — Dr Ankit Goel" width={1254} height={1254} sizes="(min-width: 1120px) 420px, 38vw" className="max-h-full w-full max-w-[420px] object-contain" />
+        </div>
+        <AuthFormPages key={authUser ? "signed-in" : mode}>
+            <header data-form-item>
+              <Image src="/urologics-login-hd.webp" alt="Urologics — Dr Ankit Goel" width={64} height={64} sizes="64px" className="mb-4 h-16 w-16 rounded-xl md:hidden" />
+              <h1 id="account-title" ref={headingRef} tabIndex={-1} className="text-3xl font-semibold tracking-tight outline-none md:text-4xl">
+                {authUser ? "Welcome back" : mode === "login" ? "Sign in" : "Create your account"}
+              </h1>
+            </header>
             {!authUser ? <>
-              <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1" aria-label="Account options">
-                {(["login", "signup"] as const).map(option => <button key={option} type="button" onClick={() => { setMode(option); setError(""); setSuccess(""); setFieldErrors({}) }} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${mode === option ? "bg-[#0b2948] text-white shadow-sm" : "text-slate-500 hover:text-[#0b2948]"}`}>{option === "login" ? "Sign in" : "Sign up"}</button>)}
-              </div>
-              <form noValidate onSubmit={event => { event.preventDefault(); void (mode === "login" ? login() : signup()) }} className="space-y-4">
+              <form data-form-group noValidate onSubmit={event => { event.preventDefault(); void (mode === "login" ? login() : signup()) }} className="space-y-4">
                 {mode === "signup" ? <SignupFields values={signupValues} errors={fieldErrors} disabled={isBusy} onChange={values => { setName(values.name); setEmail(values.email); setPassword(values.password); setConfirmPassword(values.confirmPassword); setCountryValue(values.countryValue); setPhone(values.phone); setMedicalInstitution(values.medicalInstitution); setFieldErrors(current => Object.keys(current).length ? validateSignup(values) : current); }} /> : <>
-                  <div><label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">Email</label><input id="login-email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="doctor@example.com" className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#c5a54d] focus:ring-2 focus:ring-[#c5a54d]/20" /></div>
-                  <div><div className="mb-1.5 flex items-center justify-between"><label htmlFor="login-password" className="text-sm font-medium">Password</label><button type="button" onClick={sendPasswordReset} disabled={resetLoading || isBusy} className="text-xs font-medium text-[#8b6b20] hover:underline">{resetLoading ? "Sending..." : "Forgot password?"}</button></div><PasswordInput id="login-password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} /></div>
+                  <div data-form-item>
+                    <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium">Email</label>
+                    <input id="login-email" type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="doctor@example.com" className="h-12 w-full rounded-xl border border-slate-300 px-3 text-base outline-none focus:border-[#8b6b20] focus:ring-2 focus:ring-[#8b6b20]/30" />
+                  </div>
+                  <div data-form-item>
+                    <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+                      <label htmlFor="login-password" className="text-sm font-medium">Password</label>
+                      <button type="button" onClick={sendPasswordReset} disabled={resetLoading || isBusy} className="min-h-11 text-sm font-medium text-[#795c1c] underline-offset-4 hover:underline">{resetLoading ? "Sending..." : "Forgot password?"}</button>
+                    </div>
+                    <PasswordInput id="login-password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} className="h-12 border-slate-300 text-base focus:border-[#8b6b20] focus:ring-[#8b6b20]/30" />
+                  </div>
                 </>}
-                {success && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-                {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-                <Button type="submit" disabled={isBusy} className="h-12 w-full rounded-xl bg-[#0b2948] px-4 py-3 text-sm font-semibold text-white hover:bg-[#153e63]">{loading ? <Loader2 size={18} className="animate-spin" /> : null}{loading ? mode === "login" ? "Signing in..." : "Creating account..." : mode === "login" ? "Sign in" : "Create account"}</Button>
+                {success && <p data-form-item role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
+                {error && <p data-form-item role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+                <Button data-form-item type="submit" disabled={isBusy} className="h-auto min-h-12 w-full whitespace-normal rounded-xl bg-[#0b2948] px-4 py-3 text-sm font-semibold text-white hover:bg-[#153e63]">{loading ? <Loader2 size={18} className="animate-spin" /> : null}{loading ? mode === "login" ? "Signing in..." : "Creating account..." : mode === "login" ? "Sign in" : "Create account"}</Button>
               </form>
-              {mode === "login" && <><div className="flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
-                <Button type="button" variant="outline" onClick={loginWithGoogle} disabled={isBusy} className="h-12 w-full rounded-xl border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-[#102b48] hover:bg-slate-50">
+              {mode === "login" && <>
+                <Button data-form-item type="button" variant="outline" onClick={loginWithGoogle} disabled={isBusy} className="h-auto min-h-12 w-full whitespace-normal rounded-xl border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-[#102b48] hover:bg-slate-50">
                   {googleLoading ? <Loader2 size={18} className="animate-spin" /> : <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5 shrink-0"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65Z" /><path fill="#FBBC05" d="M10.53 28.59A14.41 14.41 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.87 23.87 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" /></svg>}
                   {googleLoading ? "Connecting..." : "Continue with Google"}
                 </Button></>}
-            </> : <div className="space-y-4">
-              <p className="break-words text-sm text-slate-600">Signed in as {authUser.email}</p>
-              {(error || portalRole.error) && <p role="alert" className="text-sm text-red-700">{error || portalRole.error}</p>}
-              {portalRole.isAdmin ? <div className="flex flex-wrap gap-3"><Button disabled={isBusy} onClick={() => continueToPortal()} className="h-12 flex-1 bg-[#0b2948] hover:bg-[#153e63]">Continue as Admin</Button><Button variant="outline" disabled={isBusy} onClick={() => continueToPortal(true)} className="h-12">Student portal</Button></div> : error || portalRole.error ? <Button onClick={() => portalRole.error ? portalRole.retry() : continueToPortal()} disabled={isBusy}>Retry</Button> : <p role="status" className="flex items-center gap-2 text-sm"><Loader2 size={18} className="animate-spin" />{portalRole.checking ? "Checking account..." : "Opening your account..."}</p>}
-              <LogoutButton disabled={isBusy} />
+              <p data-form-item className="text-center text-sm text-slate-600">
+                {mode === "login" ? "New to Urologics?" : "Already have an account?"}{" "}
+                <button type="button" disabled={isBusy} className="inline-flex min-h-11 items-center font-semibold text-[#102b48] underline underline-offset-4" onClick={() => {
+                  setMode(mode === "login" ? "signup" : "login")
+                  setError("")
+                  setSuccess("")
+                  setFieldErrors({})
+                }}>
+                  {mode === "login" ? "Create account" : "Sign in"}
+                </button>
+              </p>
+            </> : <div data-form-group className="space-y-4">
+              <p data-form-item className="break-words text-sm text-slate-600">Signed in as {authUser.email}</p>
+              {(error || portalRole.error) && <p data-form-item role="alert" className="text-sm text-red-700">{error || portalRole.error}</p>}
+              {portalRole.isAdmin ? <div data-form-item className="flex flex-wrap gap-3"><Button disabled={isBusy} onClick={() => continueToPortal()} className="h-12 flex-1 bg-[#0b2948] hover:bg-[#153e63]">Continue as Admin</Button><Button variant="outline" disabled={isBusy} onClick={() => continueToPortal(true)} className="h-12">Student portal</Button></div> : error || portalRole.error ? <Button data-form-item onClick={() => portalRole.error ? portalRole.retry() : continueToPortal()} disabled={isBusy}>Retry</Button> : <p data-form-item role="status" className="flex items-center gap-2 text-sm"><Loader2 size={18} className="animate-spin" />{portalRole.checking ? "Checking account..." : "Opening your account..."}</p>}
+              <div data-form-item><LogoutButton disabled={isBusy} /></div>
             </div>}
-          </div>
-        </section>
+        </AuthFormPages>
       </div>
     </main>
   )

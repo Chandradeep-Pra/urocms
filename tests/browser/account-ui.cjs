@@ -63,7 +63,7 @@ export default function Fixture() {
     await page.screenshot({ path: path.join(artifacts,'login-desktop.png'), fullPage: true });
     await page.setViewport({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(artifacts,'login-mobile.png'), fullPage: true });
-    await page.$$eval('button', buttons => buttons.find(button => button.textContent.trim() === 'Sign up').click());
+    await page.$$eval('button', buttons => buttons.find(button => button.textContent.trim() === 'Create account').click());
     await page.click('button[type="submit"]');
     assert.equal(await page.$$eval('[aria-invalid="true"]', nodes => nodes.length), 7);
     assert.match(await page.$eval('body', node => node.innerText), /Select your country/);

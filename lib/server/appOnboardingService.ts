@@ -196,7 +196,7 @@ export async function completeAppUserProfile(input: CompleteProfileInput) {
 
     const payload: Record<string, unknown> = {
       name: normalizedName,
-      phone: normalizedPhone,
+      ...(normalizedPhone ? { phone: normalizedPhone } : {}),
       country: normalizedCountry,
       medicalInstitution: normalizedMedicalInstitution,
       profileImageUrl: normalizedProfileImageUrl,

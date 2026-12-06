@@ -1,7 +1,10 @@
 import LoginPanel from "@/components/auth/LoginPanel";
+import type { Viewport } from "next";
 import { redirect } from "next/navigation";
 
-// Always serve the current account page, including its selected signup tab.
+export const viewport: Viewport = { viewportFit: "cover" };
+
+// Always serve the current account page, including the selected form.
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
