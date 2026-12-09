@@ -48,7 +48,7 @@ export function AiVivaSection() {
   return (
     <section
       id="ai-viva"
-      className="overflow-hidden bg-gradient-to-b from-cyan-50/30 to-white px-4 py-16 sm:px-6 sm:py-24"
+      className="overflow-hidden bg-gradient-to-b from-white via-cyan-50/30 via-[length:var(--landing-fade)] to-white px-4 py-16 sm:px-6 sm:py-24"
     >
       <div className="mx-auto max-w-7xl">
         <div className="mb-20 text-center">

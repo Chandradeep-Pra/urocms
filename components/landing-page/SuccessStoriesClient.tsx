@@ -152,7 +152,7 @@ export function SuccessStoriesClient({
   const marqueeTestimonials = testimonials.length > 0 ? [...testimonials, ...testimonials] : [];
 
   return (
-    <section id="stories" className="bg-cyan-50 py-16 sm:py-24">
+    <section id="stories" className="landing-teal-section py-16 [--landing-end:transparent] sm:py-24">
       <div className="mx-auto mb-12 max-w-7xl px-4 text-center sm:px-6">
         <h2 className="text-3xl font-extrabold tracking-tight text-[#071014] sm:text-6xl">
           Success <span className="text-[#0f7896]">Stories</span>

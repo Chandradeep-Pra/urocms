@@ -8,7 +8,7 @@ const supportFeedbackMailUrl =
 
 export function LandingFooter() {
   return (
-    <footer className="border-t border-[#0f7896]/12 bg-white px-4 py-12 sm:px-6 sm:py-14">
+    <footer className="bg-white px-4 py-12 sm:px-6 sm:py-14">
       <div className="mx-auto max-w-7xl">
 
         {/* Top Grid */}

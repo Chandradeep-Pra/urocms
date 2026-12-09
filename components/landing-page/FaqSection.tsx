@@ -50,7 +50,7 @@ export function FaqSection() {
   const reducedMotion = useReducedMotion();
 
   return (
-    <section id="faqs" aria-labelledby={`${id}-heading`} className="px-4 pb-16 pt-2 sm:px-6 sm:pb-24">
+    <section id="faqs" aria-labelledby={`${id}-heading`} className="landing-fade-to-white px-4 pb-16 pt-2 sm:px-6 sm:pb-24">
       <div className="mx-auto max-w-4xl">
         <header className="mb-7 sm:mb-9">
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#0f7896]">FAQs</p>

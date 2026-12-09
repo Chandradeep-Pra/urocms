@@ -3,7 +3,7 @@ import { ExpandableCardGrid } from "@/components/landing-page/ExpandableCardGrid
 
 export function PlatformSection() {
   return (
-    <section id="platform" className="bg-gradient-to-b from-cyan-50/40 to-white px-4 py-16 sm:px-6 sm:py-24">
+    <section id="platform" className="bg-gradient-to-b from-white via-cyan-50/40 via-[length:var(--landing-fade)] to-white px-4 py-16 sm:px-6 sm:py-24">
       <div className="mx-auto max-w-7xl">
         <div className="mb-20 text-center">
           <h2 className="text-3xl font-extrabold tracking-tight text-[#071014] sm:text-6xl">

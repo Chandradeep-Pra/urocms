@@ -88,7 +88,7 @@ export default function Page() {
   };
 
   return (
-    <main className={`${outfit.variable} font-sans min-h-screen overflow-x-hidden bg-gradient-to-b from-cyan-50 via-white to-cyan-50 text-[#071014]`}>
+    <main className={`${outfit.variable} font-sans min-h-screen overflow-x-hidden bg-gradient-to-b from-cyan-50 via-white to-cyan-50 text-[#071014] [--landing-fade:3rem] sm:[--landing-fade:5rem]`}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

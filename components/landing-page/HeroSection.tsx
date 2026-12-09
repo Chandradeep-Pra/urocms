@@ -7,7 +7,7 @@ import Image from "next/image";
 
 export function  HeroSection() {
   return (
-    <section className="relative px-4 pb-16 pt-32 sm:px-6 sm:pb-24 sm:pt-40 lg:pt-36">
+    <section className="landing-fade-to-white relative px-4 pb-16 pt-32 sm:px-6 sm:pb-24 sm:pt-40 lg:pt-36">
       <div className="mx-auto grid max-w-7xl items-start gap-12 lg:grid-cols-[64fr_36fr] lg:gap-10">
         <div className="animate-slide-up space-y-7 text-center lg:space-y-8 lg:text-left">
           <div className="space-y-5 sm:space-y-6">

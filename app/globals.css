@@ -74,6 +74,20 @@
 }
 
 @layer utilities {
+  .landing-fade-to-white {
+    background-image: linear-gradient(to top, white, transparent var(--landing-fade));
+  }
+
+  .landing-teal-section {
+    background-image: linear-gradient(
+      to bottom,
+      white,
+      theme('colors.cyan.50') var(--landing-fade),
+      theme('colors.cyan.50') calc(100% - var(--landing-fade)),
+      var(--landing-end, white)
+    );
+  }
+
   .medical-gradient {
     background: linear-gradient(135deg, hsl(187, 82%, 31%) 0%, hsl(221, 83%, 53%) 100%);
   }
