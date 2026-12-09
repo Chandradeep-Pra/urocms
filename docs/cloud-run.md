@@ -22,9 +22,25 @@ deploys its immutable image reference. It stops on any failed step and removes
 its temporary image file. Existing Cloud Run runtime variables, secret references,
 IAM, resource limits, scaling and networking are preserved; the env file supplies
 only approved public build settings. This command updates the existing service;
-use the Cloud Shell bootstrap workflow below when runtime configuration also
-needs to be applied. No local Docker installation is needed for `deploy`.
+runtime credential changes must be made separately and deliberately. No local
+Docker installation is needed for `deploy`. Run `npm ci` once after cloning so
+the Storage permission checker has its dependencies.
 `cloud-build.mjs` remains build-only.
+
+Before building, deployment checks the hosted Storage credentials for bucket
+inspection and object create/read/delete/list permissions. The candidate revision
+is deployed with `--no-traffic` and checked again before receiving traffic. A
+failed check leaves existing traffic in place. These checks read configuration
+and permissions; they do not upload objects or print credentials. Secret Manager
+references require the deployer to be able to read the referenced secret version.
+
+Run the same read-only check independently in authenticated Cloud Shell:
+
+```sh
+node scripts/check-video-storage-access.mjs
+# Inspect a specific candidate instead of the service template:
+node scripts/check-video-storage-access.mjs --revision REVISION_NAME
+```
 
 The following `build` and `run` commands only build and run locally. They do not create Google Cloud
 resources, push an image, or deploy a service.
@@ -215,8 +231,9 @@ Stored videos use `GOOGLE_APPLICATION_CREDENTIALS_JSON` to sign Cloud Storage
 URLs, independently of the Drive email/key settings. The old storage signer
 returned HTTP 403 for `urology-premium` objects. The configured `new-ai-model`
 account in `proud-woods-489814-s6` successfully returns HTTP 206 for the same
-object. Keep that account's matching credentials in the runtime storage JSON
-and Drive settings; Firebase authentication credentials remain separate.
+object. This records the September recovery; see the December permission fix
+below for the current Storage identity. Drive and Firebase authentication
+credentials remain separate from Storage.
 
 The Cloud Build image destination now uses the existing
 `cloud-run-source-deploy/urologics-web` repository. Local key JSON and temporary
@@ -240,33 +257,49 @@ previously working signer returned 206. Only `GOOGLE_APPLICATION_CREDENTIALS_JSO
 was restored in Cloud Run, keeping the same app image and all other settings.
 The repaired revision `urologics-web-00014-8l7` returned 206 with `video/mp4`.
 
-Before the next deployment, synchronize that repaired setting into Cloud Shell's
-source file (requires the `python-dotenv` package already used by the original
-deployment script):
-
-```sh
-python3 scripts/sync-storage-env.py "$HOME/.env.prod"
-```
-
-This reads Cloud Run and updates only the Storage credential entry in the local
-env file. It does not change Cloud Run, print credentials, or modify other env
-entries. Never commit the env file. Refresh the player after credential recovery
-because already-issued signed URLs still use the old signer.
+The deployment scripts now preserve hosted runtime credentials. Synchronizing
+credentials back into `.env.prod` is no longer required for deployment: only
+public build settings are consumed from that file. The older
+`scripts/sync-storage-env.py` utility is retained for explicit manual recovery,
+but is not part of the deploy path. Never commit an environment file.
 
 For the existing Cloud Shell workflow with `$HOME/.env.prod`, run:
 
 ```sh
 git pull --ff-only origin main
+npm ci
 bash scripts/deploy-cloud-shell.sh
 ```
 
-The script **builds and deploys**. It prepares a mode-0600 temporary
-runtime JSON outside the source tree, submits a configured Cloud Build, and
-deploys the successful image by digest using `--image` (not `--source`). It
-retains the existing service, region, CPU, memory, scaling and runtime-env-file
-settings. A failed build stops the script before deployment; temporary runtime
-and image files are removed on exit. Node.js 20.12+ is required. No local npm
-install/build or generated `.env.production` file is needed.
+The script **builds and deploys** through `scripts/cloud-run.mjs`. It submits a
+configured Cloud Build and deploys the successful image by digest using `--image`
+(not `--source`). It preserves existing runtime variables, secrets, IAM, resources
+and scaling. Both Storage checks must pass before traffic switches. It no longer
+creates a runtime JSON file or applies `--env-vars-file`. Node.js 20.12+ and local
+dependencies are required; a local app build or generated `.env.production` file
+is not needed.
+
+### Storage sync permissions (2026-12-09)
+
+The hosted `GOOGLE_APPLICATION_CREDENTIALS_JSON` identifies
+`firebase-adminsdk-fbsvc@urologics.iam.gserviceaccount.com`. It had only Storage
+Object Viewer on `urology-premium`: playback could work, but sync failed at
+`bucket.exists()` because `storage.buckets.get` was missing. Object creation and
+deletion were also unavailable. Local used a different, more privileged account.
+
+The hosted identity now has `roles/storage.bucketViewer` and
+`roles/storage.objectUser` on **that bucket only**. Existing bindings, credentials,
+the application image and traffic were preserved. Validation using the live
+revision's credentials passed bucket inspection, temporary object upload and
+download, signed URL access, and deletion of the test object.
+
+The deployment preflight prevents the same missing-permission configuration
+from being rolled out by the supported scripts. It cannot prevent an IAM change
+made after deployment, and a real video sync still depends on Drive file access,
+Firestore availability and request limits. Permission changes belong in bucket
+IAM; do not replace the hosted key with a broader local admin key to fix them.
+
+Regression checks: `node --test tests/storage-deployment.test.mjs`.
 
 For build-only validation/submission with a custom environment file:
 
