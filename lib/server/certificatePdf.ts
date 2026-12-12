@@ -2,6 +2,8 @@ import path from "node:path";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 
+export const CERTIFICATE_PDF_VERSION = "2";
+
 export type Award = {
   kind: "course" | "mock";
   sourceId: string;
@@ -92,16 +94,15 @@ export async function renderCertificate(
     align: "center",
     valign: "center",
   });
-  // Mask the legacy white square and caption in the source artwork. The QR
-  // itself has no fill behind the modules, leaving the navy artwork visible.
-  doc.rect(1257, 808, 163, 169).fill("#091934");
-  // Preserve the quiet zone and solid finder patterns for scanning.
-  const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: "H" }).modules;
-  const qrSize = 150;
-  const left = 1262;
-  const top = 791;
+  // Keep a light, four-module quiet zone and cover the legacy artwork.
+  // The larger symbol and lower density give cameras more pixels per module.
+  const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: "M" }).modules;
+  const qrSize = 195;
+  const left = 1238;
+  const top = 786;
   const unit = qrSize / (qr.size + 8);
-  doc.fillColor("#ffdb77");
+  doc.rect(left, top, qrSize, qrSize).fill("#fff0c9");
+  doc.fillColor("#6e4811");
   for (let row = 0; row < qr.size; row++) {
     for (let col = 0; col < qr.size; col++) {
       if (!qr.get(row, col)) continue;
@@ -109,7 +110,7 @@ export async function renderCertificate(
       const y = top + (row + 4) * unit;
       const finder = (row < 7 && col < 7) || (row < 7 && col >= qr.size - 7) || (row >= qr.size - 7 && col < 7);
       if (finder) doc.rect(x, y, unit + 0.015, unit + 0.015).fill();
-      else doc.circle(x + unit / 2, y + unit / 2, unit * 0.49).fill();
+      else doc.roundedRect(x, y, unit + 0.015, unit + 0.015, unit * 0.15).fill();
     }
   }
   doc.link(left, top, qrSize, qrSize, verifyUrl);

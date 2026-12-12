@@ -50,28 +50,48 @@ export async function sendCertificateEmail(params: {
   to: string;
   name: string;
   title: string;
+  kind: "course" | "mock";
+  rank: number | null;
   token: string;
   url: string;
   attachment: Buffer;
 }) {
   const { user, transporter } = createEmailTransporter();
   const logoUrl = new URL("/logo.webp", params.url).href;
+  const title = params.title.replace(/[\r\n]+/g, " ").trim();
+  const safeTitle = escapeHtml(title);
+  const name = params.name.trim() || "Candidate";
+  const topPerformer = params.kind === "mock";
+  const placement = params.rank ? `placing #${params.rank} in` : "your performance in";
+  const heading = topPerformer ? "Congratulations on your result" : "Congratulations on completing your course";
+  const subject = topPerformer ? `Congratulations on ${placement} ${title}` : `Congratulations on completing ${title}`;
+  const opening = topPerformer
+    ? `Congratulations on ${placement} ${title}. Your Top Performer Certificate is attached.`
+    : `Thank you for taking part in ${title}, and congratulations on completing it. Your certificate of completion is attached.`;
+  const openingHtml = topPerformer
+    ? `Congratulations on ${placement} <strong>${safeTitle}</strong>. Your Top Performer Certificate is attached.`
+    : `Thank you for taking part in <strong>${safeTitle}</strong>, and congratulations on completing it. Your certificate of completion is attached.`;
+  const closing = topPerformer
+    ? "Thank you for taking part. We wish you all the best with your FRCS Urology preparation and look forward to supporting you along the way."
+    : "We wish you all the best in your FRCS Urology preparation. If you need support along the way, the Urologics team is here to help.";
   await transporter.sendMail({
     from: `"Urologics" <${user}>`,
     to: params.to,
-    subject: `Your Urologics certificate for ${params.title}`,
+    subject,
     messageId: `<certificate-${params.token}@urologics.co.uk>`,
-    text: `Hi ${params.name},\n\nYour certificate for ${params.title} is attached. You can also find it in Profile → Certificates.\n\nVerify your certificate at ${params.url}\n\nUrologics`,
+    text: `Dear ${name},\n\n${opening}\n\n${closing}\n\nBest wishes,\nThe Urologics Team\n\nVerify certificate: ${params.url}`,
     html: `
       <div style="margin:0;background:#eefbff;padding:32px 16px;font-family:Arial,Helvetica,sans-serif;color:#071014;">
         <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid rgba(15,120,150,0.14);border-radius:30px;overflow:hidden;box-shadow:0 18px 50px rgba(15,120,150,0.14);">
           <div style="padding:30px 28px 20px;text-align:center;background:linear-gradient(135deg,#f0fdff,#ffffff);">
             <img src="${escapeHtml(logoUrl)}" alt="Urologics" width="76" height="76" style="display:block;margin:0 auto 16px;border-radius:20px;object-fit:contain;" />
-            <h1 style="margin:0;font-size:28px;line-height:1.25;color:#071014;">Your certificate is ready</h1>
+            <h1 style="margin:0;font-size:28px;line-height:1.25;color:#071014;">${heading}</h1>
           </div>
           <div style="padding:18px 30px 32px;">
-            <p style="margin:0 0 18px;font-size:16px;line-height:1.75;">Hi ${escapeHtml(params.name)},</p>
-            <p style="margin:0;color:rgba(7,16,20,0.72);font-size:15px;line-height:1.75;">Your certificate for <strong>${escapeHtml(params.title)}</strong> is attached as a PDF. You can also download it from <strong>Profile → Certificates</strong> in the Urologics app.</p>
+            <p style="margin:0 0 18px;font-size:16px;line-height:1.75;">Dear ${escapeHtml(name)},</p>
+            <p style="margin:0 0 14px;color:rgba(7,16,20,0.72);font-size:15px;line-height:1.75;">${openingHtml}</p>
+            <p style="margin:0 0 14px;color:rgba(7,16,20,0.72);font-size:15px;line-height:1.75;">${closing}</p>
+            <p style="margin:0;color:rgba(7,16,20,0.72);font-size:15px;line-height:1.75;">Best wishes,<br />The Urologics Team</p>
             <a href="${escapeHtml(params.url)}" style="display:block;margin:28px 0 0;padding:16px 22px;border-radius:18px;background:#0f7896;color:#ffffff;text-align:center;text-decoration:none;font-weight:800;font-size:15px;">Verify certificate</a>
           </div>
         </div>

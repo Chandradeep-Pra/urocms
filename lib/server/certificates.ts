@@ -7,7 +7,7 @@ import {
 import { absoluteUrl } from "@/lib/site";
 import type { CertificateSummary } from "@/lib/certificateTypes";
 import { sendCertificateEmail } from "./emailService";
-import { renderCertificate, type Award } from "./certificatePdf";
+import { CERTIFICATE_PDF_VERSION, renderCertificate, type Award } from "./certificatePdf";
 import { getPublicMockResults } from "./mockService";
 import { courseCertificateStatuses } from "./certificateEligibility";
 import type { AppUserSession } from "./appSession";
@@ -68,12 +68,43 @@ async function ownerRecord(uid: string, id: string) {
   return { ref, data: doc.data() as Stored };
 }
 const objectPath = (token: string) => "certificates/" + token + ".pdf";
+
+async function currentCertificatePdf(data: Stored, createIfMissing = false) {
+  const bucket = await getResolvedAdminStorageBucket();
+  const file = bucket.file(objectPath(data.token));
+  let generation: string | number = 0;
+  try {
+    const [metadata] = await file.getMetadata();
+    if (metadata.metadata?.certificatePdfVersion === CERTIFICATE_PDF_VERSION) return file;
+    if (!metadata.generation) throw new Error("Certificate PDF generation is missing.");
+    generation = metadata.generation;
+  } catch (error) {
+    if (!createIfMissing || Number((error as { code?: number }).code) !== 404) throw error;
+  }
+
+  const pdf = await renderCertificate(data, absoluteUrl(verifyPath(data.token)));
+  try {
+    await file.save(pdf, {
+      contentType: "application/pdf",
+      resumable: false,
+      preconditionOpts: { ifGenerationMatch: generation },
+      metadata: {
+        cacheControl: "private, no-store",
+        metadata: { certificatePdfVersion: CERTIFICATE_PDF_VERSION },
+      },
+    });
+  } catch (error) {
+    if (Number((error as { code?: number }).code) !== 412) throw error;
+    const [metadata] = await file.getMetadata();
+    if (metadata.metadata?.certificatePdfVersion !== CERTIFICATE_PDF_VERSION) throw error;
+  }
+  return file;
+}
+
 export async function certificateDownload(uid: string, id: string) {
   const { data } = await ownerRecord(uid, id);
-  const bucket = await getResolvedAdminStorageBucket();
-  const [url] = await bucket
-    .file(objectPath(data.token))
-    .getSignedUrl({
+  const file = await currentCertificatePdf(data);
+  const [url] = await file.getSignedUrl({
       action: "read",
       expires: Date.now() + 5 * 60_000,
       responseDisposition: 'attachment; filename="Urologics-Certificate.pdf"',
@@ -105,12 +136,14 @@ export async function deliverCertificate(
   if (acquired) {
     let sent = false;
     try {
-      const bucket = await getResolvedAdminStorageBucket();
-      const [attachment] = await bucket.file(objectPath(data.token)).download();
+      const file = await currentCertificatePdf(data);
+      const [attachment] = await file.download();
       await sendCertificateEmail({
         to: email,
         name: data.candidateName,
         title: data.title,
+        kind: data.kind,
+        rank: data.rank,
         token: data.token,
         url: absoluteUrl(verifyPath(data.token)),
         attachment,
@@ -147,22 +180,7 @@ async function issue(uid: string, email: string, award: Award, issuedBy = "autom
     return data;
   });
   if (!stored.ready) {
-    const bucket = await getResolvedAdminStorageBucket();
-    const file = bucket.file(objectPath(stored.token));
-    const pdf = await renderCertificate(
-      stored,
-      absoluteUrl(verifyPath(stored.token)),
-    );
-    try {
-      await file.save(pdf, {
-        contentType: "application/pdf",
-        resumable: false,
-        preconditionOpts: { ifGenerationMatch: 0 },
-        metadata: { cacheControl: "private, no-store" },
-      });
-    } catch (error) {
-      if (Number((error as { code?: number }).code) !== 412) throw error;
-    }
+    await currentCertificatePdf(stored, true);
     const {
       kind,
       sourceId,
