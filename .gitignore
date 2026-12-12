@@ -47,3 +47,6 @@ next-env.d.ts
 
 # Local UI verification screenshots
 .test-artifacts/
+.performance-batches/
+/output/pdf/
+/tests/

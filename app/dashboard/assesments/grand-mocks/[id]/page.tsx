@@ -4,12 +4,14 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { adminFetch } from "@/lib/client/adminApi";
+import QuestionDetails from "@/components/dashboard/QuestionDetails";
+import ExportTestPdf from "@/components/dashboard/ExportTestPdf";
+import type { TestQuestion } from "@/lib/testQuestion";
 import MockAttemptsTable from "@/components/dashboard/MockAttemptsTable";
 import type { AdminMockAttemptRow } from "@/lib/server/mockAttemptTracking";
 import {
   ArrowLeft,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   Clock,
   FileText,
@@ -36,13 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-interface Question {
-  id: string;
-  questionText: string;
-  options: string[];
-  correctAnswer: string;
-  explanation?: string | { text?: string } | null;
-}
+type Question = TestQuestion;
 
 interface QuizOption {
   id: string;
@@ -444,9 +440,10 @@ export default function GrandMockDetailsPage() {
         </div>
 
         <div className="rounded-3xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
-          <div className="border-b border-zinc-200 bg-zinc-50/70 px-6 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 bg-zinc-50/70 px-6 py-5">
             <h2 className="text-lg font-semibold text-zinc-900">Questions</h2>
-            <p className="mt-1 text-sm text-zinc-500">
+            <ExportTestPdf id={mock.id} kind="mocks"/>
+            <p className="w-full text-sm text-zinc-500">
               These are derived from the linked quiz. Editing the schedule or attempts here does not directly alter question bank content.
             </p>
           </div>
@@ -483,7 +480,7 @@ export default function GrandMockDetailsPage() {
                       </TableCell>
 
                       <TableCell className="whitespace-normal text-zinc-700">
-                        {question.correctAnswer}
+                        {question.correctAnswer >= 0 ? `${String.fromCharCode(65 + question.correctAnswer)}. ${question.options[question.correctAnswer]}` : "Not specified"}
                       </TableCell>
 
                       <TableCell>
@@ -503,6 +500,8 @@ export default function GrandMockDetailsPage() {
                       <TableCell className="pr-4 text-right">
                         <button
                           type="button"
+                          aria-expanded={isExpanded}
+                          aria-controls={`question-detail-${question.id}`}
                           onClick={() =>
                             setExpandedQuestionId(isExpanded ? null : question.id)
                           }
@@ -520,69 +519,8 @@ export default function GrandMockDetailsPage() {
 
                     {isExpanded && (
                       <TableRow className="bg-zinc-50/80 hover:bg-zinc-50/80">
-                        <TableCell colSpan={6} className="p-0">
-                          <div className="border-t border-zinc-200 bg-[linear-gradient(180deg,rgba(255,255,255,0.7),rgba(244,244,245,0.95))] px-6 py-6">
-                            <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-                              <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-                                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">
-                                  Full Question
-                                </h3>
-                                <p className="text-sm leading-relaxed text-zinc-700">
-                                  {question.questionText}
-                                </p>
-                              </div>
-
-                              <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-                                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-500">
-                                  Explanation
-                                </h3>
-                                <p className="text-sm leading-relaxed text-zinc-700">
-                                  {getExplanationText(question)}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-                              <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-zinc-500">
-                                Options
-                              </h3>
-
-                              <div className="grid gap-3 md:grid-cols-2">
-                                {question.options?.map((option, optionIndex) => {
-                                  const isCorrect = option === question.correctAnswer;
-
-                                  return (
-                                    <div
-                                      key={optionIndex}
-                                      className={`flex items-start gap-3 rounded-xl border p-3 ${
-                                        isCorrect
-                                          ? "border-emerald-300 bg-emerald-50"
-                                          : "border-zinc-200 bg-white"
-                                      }`}
-                                    >
-                                      <div
-                                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                                          isCorrect
-                                            ? "bg-emerald-500 text-white"
-                                            : "bg-zinc-100 text-zinc-700"
-                                        }`}
-                                      >
-                                        {String.fromCharCode(65 + optionIndex)}
-                                      </div>
-
-                                      <p className="flex-1 whitespace-normal text-sm text-zinc-700">
-                                        {option}
-                                      </p>
-
-                                      {isCorrect && (
-                                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
+                        <TableCell colSpan={6} className="p-0" id={`question-detail-${question.id}`}>
+                          <QuestionDetails question={question} number={index+1} />
                         </TableCell>
                       </TableRow>
                     )}

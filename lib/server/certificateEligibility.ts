@@ -7,8 +7,9 @@ import {
 import { appleAccessPeriods } from "./applePurchaseLedger";
 import { paypalSandboxAllowed } from "./paypalService";
 import { getVideoProgressCollection } from "./candidateProgress";
+import { courseIsEligible } from "./certificatePolicy";
 
-type Period = { startsAt: string; endsAt: string };
+type Period = { startsAt: string; endsAt: string | null };
 const ids = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.filter(
@@ -32,7 +33,7 @@ async function enrollmentPeriods(uid: string) {
     const existing = periods.get(courseId);
     periods.set(courseId, {
       startsAt: existing && existing.startsAt < from ? existing.startsAt : from,
-      endsAt: existing && existing.endsAt > to ? existing.endsAt : to,
+      endsAt: existing?.endsAt && existing.endsAt > to ? existing.endsAt : to,
     });
   }
   const payments = purchases.docs.map(
@@ -80,6 +81,15 @@ async function enrollmentPeriods(uid: string) {
       .get();
     for (const id of ids(plan.data()?.accessScopes?.courseIds))
       record(id, user.planActivatedAt, user.planExpiresAt);
+  }
+  // Directly assigned full-course members can also finish all videos. Their
+  // assignment has no expiry, so never infer an expiry from profile creation.
+  const assigned = await db.collection("courses").where("memberUserIds", "array-contains", uid).get();
+  for (const course of assigned.docs) {
+    if (!periods.has(course.id)) {
+      const startsAt = paymentDate(course.get("createdAt")) || paymentDate(user?.createdAt);
+      if (startsAt) periods.set(course.id, {startsAt: startsAt.toISOString(), endsAt: null});
+    }
   }
   return periods;
 }
@@ -147,10 +157,7 @@ export async function courseCertificateStatuses(
         ...period,
         lastVideoId: required.at(-1) ?? null,
         remaining,
-        eligible:
-          required.length > 0 &&
-          !remaining &&
-          Date.parse(period.endsAt) <= Date.now(),
+        eligible: courseIsEligible({...period, required: required.length, remaining}),
       };
     }),
   );

@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import ExportTestPdf from "./ExportTestPdf";
 import DescriptionBulletsEditor from "@/components/dashboard/DescriptionBulletsEditor";
 import { toast } from "sonner";
 import { adminFetch } from "@/lib/client/adminApi";
@@ -256,6 +257,7 @@ export default function QuizBuilderPage({
             }
           />
 
+          {initialQuiz?.id && <div className="mb-3"><ExportTestPdf id={initialQuiz.id}/><p className="mt-1 text-xs text-muted-foreground">Exports the saved test. Save changes first to include them.</p></div>}
           <Button disabled={saving} onClick={handleSave} className="w-full bg-black text-white">
             {saving
               ? isEditing

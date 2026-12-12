@@ -8,6 +8,8 @@ import {
 import { FieldValue } from "firebase-admin/firestore";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 import { requireAppUser } from "@/lib/server/appSession";
+import { after } from "next/server";
+import { automaticallyIssueCourses } from "@/lib/server/certificates";
 
 export async function POST(
   req: NextRequest,
@@ -47,7 +49,7 @@ export async function POST(
     }) : null;
     const canComplete = threshold && access?.allowed && access.mode === "full";
     const stats = getUserStatsRef(auth.user.uid);
-    const progress = await getAdminDb().runTransaction(async tx => {
+    const {progress, newlyCompleted} = await getAdminDb().runTransaction(async tx => {
       const existingDoc = await tx.get(progressRef);
       const existing = existingDoc.data() ?? {};
       const highestWatched = Math.max(toPositiveNumber(existing.watchedSeconds), watchedSeconds);
@@ -68,7 +70,11 @@ export async function POST(
         totalWatchMinutes: FieldValue.increment((highestWatched - toPositiveNumber(existing.watchedSeconds)) / 60),
         lastActivityAt: now, updatedAt: now,
       }, {merge:true});
-      return row;
+      return {progress:row, newlyCompleted:!existing.completed && completed};
+    });
+    if (newlyCompleted) after(async () => {
+      try { await automaticallyIssueCourses(auth.user.uid); }
+      catch { console.error("Automatic course certificate check failed; scheduled retry will follow."); }
     });
     return NextResponse.json({success:true, progress});
   } catch (error) {

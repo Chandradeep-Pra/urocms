@@ -1,3 +1,4 @@
+import { loadTestQuestions } from "./testQuestions";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
 import { firstMockAttempts, isHiddenMockRankEmail, compareMockRankedAttempts } from "@/lib/server/mockAttempts";
@@ -212,35 +213,7 @@ async function getMockQuizOrThrow(quizId: string) {
 }
 
 async function loadMockQuestions(quizData: Record<string, unknown>) {
-  if (Array.isArray(quizData.questionIds) && quizData.questionIds.length > 0) {
-    const snapshots = await Promise.all(
-      quizData.questionIds.map((questionId: string) =>
-        getAdminDb().collection("questions").doc(questionId).get()
-      )
-    );
-
-    return snapshots
-      .filter((snapshot) => snapshot.exists)
-      .map((snapshot) => ({
-        id: snapshot.id,
-        ...snapshot.data(),
-      }));
-  }
-
-  if (Array.isArray(quizData.bankIds) && quizData.bankIds.length > 0) {
-    const snapshot = await getAdminDb()
-      .collection("questions")
-      .where("bankId", "in", quizData.bankIds)
-      .where("isActive", "==", true)
-      .get();
-
-    return snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-  }
-
-  return [];
+  return loadTestQuestions(quizData);
 }
 
 function buildMockScheduleWindow(params: {

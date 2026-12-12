@@ -20,6 +20,9 @@ function createEmailTransporter() {
   if (!cachedTransporter || cachedTransporterUser !== user) {
     cachedTransporter = nodemailer.createTransport({
       service: "gmail",
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 30_000,
       auth: {
         user,
         pass,

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Award,
   BookOpen,
   Brain,
   ChevronRight,
@@ -48,6 +49,7 @@ export const nav = [
     label: "Content",
     icon: Folder,
     children: [
+      { name: "Issue Certificate", href: "/dashboard/content/issue/certificate", icon: Award },
       { name: "Questions", href: "/dashboard/content/questions", icon: HelpCircle },
       { name: "Videos", href: "/dashboard/content/videos", icon: Video },
       { name: "Feedback Links", href: "/dashboard/content/feedback", icon: Link2 },
@@ -103,17 +105,41 @@ export default function Sidebar() {
   const [open, setOpen] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [flyoutPosition, setFlyoutPosition] = useState<{ top: number; left: number } | null>(null);
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
   const parentButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
-    nav.forEach((item) => {
-      if (
-        item.children?.some((c) => pathname.startsWith(c.href))
-      ) {
-        setOpen(item.label);
-      }
-    });
-  }, [pathname]);
+    setOpen(collapsed ? null : nav.find(item => item.children?.some(c => pathname.startsWith(c.href)))?.label ?? null);
+    setFlyoutPosition(null);
+  }, [pathname, collapsed]);
+
+  useEffect(() => {
+    if (!collapsed || !open) return;
+    const close = () => { setOpen(null); setFlyoutPosition(null); };
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!flyoutRef.current?.contains(target) && !parentButtonRefs.current[open]?.contains(target)) close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { close(); parentButtonRefs.current[open]?.focus(); }
+    };
+    const focusOutside = (event: FocusEvent) => {
+      const target = event.target as Node;
+      if (!flyoutRef.current?.contains(target) && !parentButtonRefs.current[open]?.contains(target)) close();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    document.addEventListener("focusin", focusOutside);
+    window.addEventListener("popstate", close);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("focusin", focusOutside);
+      window.removeEventListener("popstate", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [collapsed, open]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem("dashboard.sidebar.collapsed");
@@ -248,6 +274,7 @@ export default function Sidebar() {
                     });
                   }}
                   title={item.label}
+                  aria-expanded={isOpen}
                   className={`flex w-full items-center rounded-xl px-3 py-2.5 transition-colors duration-150 ${
                     collapsed ? "justify-center" : "justify-between"
                   } ${
@@ -301,6 +328,7 @@ export default function Sidebar() {
 
       {collapsed && openItem && flyoutPosition && typeof document !== "undefined" && createPortal(
         <div
+          ref={flyoutRef}
           className="fixed z-[100] w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl"
           style={{
             top: flyoutPosition.top,
@@ -320,6 +348,7 @@ export default function Sidebar() {
                 <Link
                   key={child.href}
                   href={child.href}
+                  onClick={() => {setOpen(null); setFlyoutPosition(null);}}
                   className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors duration-150 ${
                     active
                       ? "bg-teal-600 text-white"

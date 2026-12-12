@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import ExportTestPdf from "@/components/dashboard/ExportTestPdf";
 import QuizBuilderPage from "@/components/dashboard/QuizBuilder";
 import { adminFetch } from "@/lib/client/adminApi";
 
@@ -231,6 +232,7 @@ const MockTestsPage = () => {
                     </Button>
                   </div>
                 </div>
+                <div className="mt-4"><ExportTestPdf id={test.id}/></div>
               </CardContent>
             </Card>
           ))}

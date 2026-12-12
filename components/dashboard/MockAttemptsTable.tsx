@@ -4,6 +4,8 @@ import type { AdminMockAttemptRow } from "@/lib/server/mockAttemptTracking";
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "@/lib/client/adminApi";
 import { toast } from "sonner";
+import { Award, Check, Loader2 } from "lucide-react";
+import { Tooltip } from "radix-ui";
 import {
   Table,
   TableBody,
@@ -47,7 +49,11 @@ export default function MockAttemptsTable({
   }, [url, endTime]);
   useEffect(() => {
     void load().catch((e) => toast.error(e.message));
-  }, [load]);
+    const untilEnd = endTime ? Date.parse(endTime) - Date.now() : NaN;
+    if (!Number.isFinite(untilEnd) || untilEnd <= 0) return;
+    const timer = window.setTimeout(() => void load().catch((e) => toast.error(e.message)), Math.min(untilEnd + 1000, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [load, endTime]);
   async function issue(email: string) {
     setBusy(email);
     try {
@@ -98,27 +104,28 @@ export default function MockAttemptsTable({
                   <TableCell className="px-4 font-medium">
                     {row.candidate.name}
                     {winner && (
-                      <button
-                        type="button"
-                        disabled={
-                          !!busy ||
-                          !winner.linked ||
-                          (winner.issued && winner.delivery === "sent")
-                        }
-                        onClick={() => void issue(winner.email)}
-                        className="ml-2 rounded-full border border-amber-400 bg-amber-50 px-3 py-1 text-xs text-amber-950 disabled:opacity-70"
-                      >
-                        #{winner.rank} ·{" "}
-                        {busy === winner.email
-                          ? "Sending…"
-                          : !winner.linked
-                            ? "Profile required"
-                            : winner.issued
-                              ? winner.delivery === "sent"
-                                ? "Issued"
-                                : "Retry email"
-                              : "Issue certificate"}
-                      </button>
+                      <Tooltip.Provider delayDuration={150}>
+                        <Tooltip.Root>
+                          <Tooltip.Trigger asChild>
+                            <button
+                              type="button"
+                              aria-label={winner.issued && winner.delivery === "sent" ? "Top performer certificate issued" : !winner.linked ? "Candidate profile required" : winner.issued ? "Retry certificate email" : "Issue top performer certificate"}
+                              aria-disabled={!!busy || !winner.linked || (winner.issued && winner.delivery === "sent")}
+                              onClick={() => {
+                                if (!busy && winner.linked && !(winner.issued && winner.delivery === "sent")) void issue(winner.email);
+                              }}
+                              className="ml-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-amber-300 bg-amber-50 align-middle text-amber-800 transition hover:border-amber-500 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 aria-disabled:opacity-60"
+                            >
+                              {busy === winner.email ? <Loader2 size={17} className="animate-spin" aria-hidden="true"/> : winner.issued && winner.delivery === "sent" ? <Check size={17} aria-hidden="true"/> : <Award size={17} aria-hidden="true"/>}
+                            </button>
+                          </Tooltip.Trigger>
+                          <Tooltip.Portal>
+                            <Tooltip.Content side="top" sideOffset={6} className="z-[150] rounded-full bg-slate-900 px-3 py-2 text-xs font-medium text-white shadow-lg">
+                              {winner.issued && winner.delivery === "sent" ? "Top performer certificate issued" : !winner.linked ? "Candidate profile required" : winner.issued ? "Retry certificate email" : "Issue top performer certificate"}
+                            </Tooltip.Content>
+                          </Tooltip.Portal>
+                        </Tooltip.Root>
+                      </Tooltip.Provider>
                     )}
                   </TableCell>
                   <TableCell>{row.candidate.email || "Not recorded"}</TableCell>

@@ -97,6 +97,8 @@ export function deployLatestImage(options, { run = spawnSync, log = console.log 
     const storageCheck = resolve(root, "scripts/check-video-storage-access.mjs");
     const storageTarget = ["--project", project, "--region", region, "--service", service];
     execute(process.execPath, [storageCheck, ...storageTarget], "Storage permission preflight");
+    const certificateCheck = resolve(root, "scripts/check-certificate-storage.mjs");
+    execute(process.execPath, [certificateCheck, ...storageTarget], "Certificate Storage preflight");
     log("Building and pushing a fresh image with Cloud Build...");
     execute(process.execPath, [resolve(root, "scripts/cloud-build.mjs"), "--env-file", options.envFile, "--image-file", imageFile], "Cloud Build");
     const image = readFileSync(imageFile, "utf8").trim();
@@ -114,6 +116,7 @@ export function deployLatestImage(options, { run = spawnSync, log = console.log 
     execute("gcloud", ["run", "deploy", service, "--image", image, "--revision-suffix", suffix, "--no-traffic", ...target], "Cloud Run deployment");
     // Check the actual candidate credentials before moving production traffic.
     execute(process.execPath, [storageCheck, ...storageTarget, "--revision", revision], "Candidate Storage permission preflight");
+    execute(process.execPath, [certificateCheck, ...storageTarget, "--revision", revision], "Candidate certificate Storage preflight");
     // Explicitly select our revision even if the service previously pinned traffic.
     execute("gcloud", ["run", "services", "update-traffic", service, "--to-revisions", `${revision}=100`, ...target], "Traffic update");
     execute("gcloud", ["run", "services", "describe", service, ...target, "--format=yaml(status.latestReadyRevisionName,status.traffic,status.url)"], "Deployment status");

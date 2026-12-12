@@ -16,6 +16,7 @@ export type Award = {
 export async function renderCertificate(
   award: Award,
   verifyUrl: string,
+  preview = false,
 ): Promise<Buffer> {
   const art = (file: string) =>
     path.join(process.cwd(), "assets", "certificates", file);
@@ -91,31 +92,28 @@ export async function renderCertificate(
     align: "center",
     valign: "center",
   });
-  // Vector modules keep the small QR sharp on paper. Leave a four-module quiet zone.
+  // Mask the legacy white square and caption in the source artwork. The QR
+  // itself has no fill behind the modules, leaving the navy artwork visible.
+  doc.rect(1257, 808, 163, 169).fill("#091934");
+  // Preserve the quiet zone and solid finder patterns for scanning.
   const qr = QRCode.create(verifyUrl, { errorCorrectionLevel: "H" }).modules;
   const qrSize = 150;
   const left = 1262;
   const top = 791;
   const unit = qrSize / (qr.size + 8);
-  doc.rect(left, top, qrSize, qrSize).fill("#ffffff");
-  doc.fillColor("#07162c");
+  doc.fillColor("#ffdb77");
   for (let row = 0; row < qr.size; row++) {
     for (let col = 0; col < qr.size; col++) {
-      if (qr.get(row, col))
-        doc.rect(
-          left + (col + 4) * unit,
-          top + (row + 4) * unit,
-          unit + 0.015,
-          unit + 0.015,
-        );
+      if (!qr.get(row, col)) continue;
+      const x = left + (col + 4) * unit;
+      const y = top + (row + 4) * unit;
+      const finder = (row < 7 && col < 7) || (row < 7 && col >= qr.size - 7) || (row >= qr.size - 7 && col < 7);
+      if (finder) doc.rect(x, y, unit + 0.015, unit + 0.015).fill();
+      else doc.circle(x + unit / 2, y + unit / 2, unit * 0.49).fill();
     }
   }
-  doc.fill();
-  // Keep the three finder squares clear and protect the crest with a narrow ivory rim.
-  doc.roundedRect(1325, 854, 24, 24, 3).fill("#fff8df");
-  doc.roundedRect(1326, 855, 22, 22, 2).fill("#0b1930");
-  doc.image(art("crest.png"), 1328, 856, { fit: [18, 20], align: "center" });
   doc.link(left, top, qrSize, qrSize, verifyUrl);
+  if (preview) doc.font("Bold").fontSize(24).fillColor("#ffdb77").text("PREVIEW - NOT ISSUED", 90, 965, {lineBreak:false});
   doc.end();
   return output;
 }

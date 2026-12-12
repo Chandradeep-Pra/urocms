@@ -13,6 +13,6 @@ export type CourseCertificateStatus = {
   title: string;
   lastVideoId: string | null;
   remaining: number;
-  endsAt: string;
+  endsAt: string | null;
   eligible: boolean;
 };

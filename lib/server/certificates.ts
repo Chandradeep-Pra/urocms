@@ -34,12 +34,13 @@ const collection = (uid: string) =>
   getAdminDb().collection("users").doc(uid).collection("certificates");
 const awardKey = (kind: Award["kind"], sourceId: string) =>
   kind + "-" + createHash("sha256").update(sourceId).digest("hex");
-export const verifyPath = (token: string) => "/verify/" + token;
+export const verifyPath = (token: string) => "/verify-cert/" + token;
 type Stored = Award & {
   token: string;
   ready: boolean;
   delivery: CertificateSummary["delivery"];
   leaseUntil?: number;
+  issuedBy?: string;
 };
 function summary(id: string, data: Stored): CertificateSummary {
   return {
@@ -129,7 +130,7 @@ export async function deliverCertificate(
   }
   return summary(id, (await ref.get()).data() as Stored);
 }
-async function issue(uid: string, email: string, award: Award) {
+async function issue(uid: string, email: string, award: Award, issuedBy = "automatic") {
   const db = getAdminDb();
   const ref = collection(uid).doc(awardKey(award.kind, award.sourceId));
   const stored = await db.runTransaction(async (tx) => {
@@ -140,6 +141,7 @@ async function issue(uid: string, email: string, award: Award) {
       token: randomBytes(16).toString("hex"),
       ready: false,
       delivery: "pending",
+      issuedBy,
     };
     tx.create(ref, data);
     return data;
@@ -187,14 +189,14 @@ async function issue(uid: string, email: string, award: Award) {
   }
   return deliverCertificate(uid, ref.id, email);
 }
-export async function claimCourse(user: AppUserSession, id: string) {
+export async function claimCourse(user: Pick<AppUserSession, "uid" | "name" | "email">, id: string) {
   const existing = await collection(user.uid).doc(awardKey("course", id)).get();
   if (existing.get("ready") && user.email)
     return deliverCertificate(user.uid, existing.id, user.email);
   const [course] = await courseCertificateStatuses(user.uid, id);
   if (!course?.eligible)
     throw new CertificateError(
-      "Complete all course videos and wait until your access period ends.",
+      "Complete all course videos or wait until your access period ends.",
       409,
     );
   if (!user.name?.trim() || !user.email)
@@ -208,10 +210,60 @@ export async function claimCourse(user: AppUserSession, id: string) {
     candidateName: user.name.trim(),
     title: course.title,
     startsAt: course.startsAt,
-    endsAt: course.endsAt,
+    endsAt: course.endsAt && Date.parse(course.endsAt) < Date.now() ? course.endsAt : new Date().toISOString(),
     issuedAt: new Date().toISOString(),
     rank: null,
   });
+}
+
+export async function automaticallyIssueCourses(uid: string) {
+  const profile = await getAdminDb().collection("users").doc(uid).get();
+  const data = profile.data();
+  if (!data || data.isShadowDuplicate || (data.canonicalUserId && data.canonicalUserId !== uid)) return 0;
+  const email = String(data.email || "").trim().toLowerCase();
+  const name = String(data.name || "").trim();
+  if (!email || !name) return 0;
+  const courses = await courseCertificateStatuses(uid);
+  let issued = 0;
+  const attempted = new Set<string>();
+  for (const course of courses) {
+    if (!course.eligible) continue;
+    attempted.add(awardKey("course", course.courseId));
+    await claimCourse({uid, email, name}, course.courseId);
+    issued++;
+  }
+  // Retry delivery independently of eligibility (for example after enrollment changes).
+  const pending = await collection(uid).where("ready", "==", true).get();
+  for (const doc of pending.docs) {
+    if (doc.get("delivery") !== "sent" && !attempted.has(doc.id)) await deliverCertificate(uid, doc.id, email);
+  }
+  return issued;
+}
+
+export async function manualCourseAward(input: {userId: string; courseId: string; startsAt: string; endsAt: string}) {
+  const db = getAdminDb();
+  const [profile, course] = await Promise.all([
+    db.collection("users").doc(requiredId(input.userId)).get(),
+    db.collection("courses").doc(requiredId(input.courseId)).get(),
+  ]);
+  if (!profile.exists || profile.get("isShadowDuplicate") || (profile.get("canonicalUserId") && profile.get("canonicalUserId") !== profile.id))
+    throw new CertificateError("Select an existing candidate profile.", 404);
+  if (!course.exists) throw new CertificateError("Course not found.", 404);
+  const name = String(profile.get("name") || "").trim();
+  const email = String(profile.get("email") || "").trim().toLowerCase();
+  if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new CertificateError("The candidate needs a name and valid email.", 409);
+  const start = Date.parse(input.startsAt);
+  const end = Date.parse(input.endsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || end > Date.now())
+    throw new CertificateError("Choose valid course dates ending today or earlier.", 400);
+  const award: Award = {kind:"course", sourceId:course.id, candidateName:name, title:String(course.get("title") || "Course"),
+    startsAt:new Date(start).toISOString(), endsAt:new Date(end).toISOString(), issuedAt:new Date().toISOString(), rank:null};
+  return {award, email, uid:profile.id};
+}
+
+export async function issueManualCourse(input: Parameters<typeof manualCourseAward>[0], adminUid: string) {
+  const {award, email, uid} = await manualCourseAward(input);
+  return issue(uid, email, award, adminUid);
 }
 
 export async function mockWinners(id: string) {
