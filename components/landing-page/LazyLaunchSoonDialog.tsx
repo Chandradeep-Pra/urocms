@@ -2,22 +2,22 @@
 
 import { useState, type ComponentType } from "react";
 import { StoreButton } from "./StoreButton";
+import type { Store } from "./LaunchSoonDialog";
 
 type LaunchSoonDialogProps = {
-  icon: string;
-  eyebrow: string;
-  label: string;
-  className?: string;
-  controlledOpen?: boolean;
-  onControlledOpenChange?: (open: boolean) => void;
+  store: Store;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 };
 
 export function LazyLaunchSoonDialog({
+  store,
   icon,
   eyebrow,
   label,
   className,
 }: {
+  store: Store;
   icon: string;
   eyebrow: string;
   label: string;
@@ -47,12 +47,9 @@ export function LazyLaunchSoonDialog({
       />
       {open && DialogComponent ? (
         <DialogComponent
-          icon={icon}
-          eyebrow={eyebrow}
-          label={label}
-          className={className}
-          controlledOpen={open}
-          onControlledOpenChange={setOpen}
+          store={store}
+          open={open}
+          onOpenChange={setOpen}
         />
       ) : null}
     </>

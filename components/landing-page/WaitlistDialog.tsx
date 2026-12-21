@@ -50,7 +50,7 @@ function getPhoneDigits(value: string) {
 }
 
 export function WaitlistDialog({
-  triggerLabel = "Join Waitlist",
+  triggerLabel = "Write a Query",
   triggerClassName = "",
   controlledOpen,
   onControlledOpenChange,
@@ -150,15 +150,15 @@ export function WaitlistDialog({
       const data = await response.json().catch(() => null);
 
       if (!response.ok) {
-        throw new Error(data?.error || "Failed to join waitlist");
+        throw new Error(data?.error || "Failed to send query");
       }
 
       setStatus("success");
       form.reset();
-      setCountry("India-+91");
+      setCountry("United Kingdom-+44");
     } catch (err) {
       setStatus("idle");
-      setError(err instanceof Error ? err.message : "Failed to join waitlist");
+      setError(err instanceof Error ? err.message : "Failed to send query");
     }
   };
 
@@ -172,13 +172,12 @@ export function WaitlistDialog({
         </DialogTrigger>
       ) : null}
       <DialogContent className="max-h-[92vh] overflow-y-auto rounded-[32px] border border-[#0f7896]/14 bg-white p-6 shadow-[0_24px_70px_rgba(15,120,150,0.18)] sm:max-w-2xl">
-        <DialogHeader className="text-center">
+        <DialogHeader className="items-center text-center sm:text-center">
           <DialogTitle className="text-3xl font-extrabold tracking-[-0.04em] text-[#071014]">
-            Join the Urologics Waitlist
+            Let us know how we can help
           </DialogTitle>
           <DialogDescription className="text-[#071014]/58">
-            Tell us a little about you. We will send a beautiful launch mail
-            when everything is ready.
+            Tell us a little about you. We will get back to you at our earliest.
           </DialogDescription>
         </DialogHeader>
 
@@ -195,28 +194,28 @@ export function WaitlistDialog({
               className="mx-auto h-20 w-20 rounded-2xl object-contain"
             />
             <h3 className="mt-4 text-3xl font-black tracking-[-0.04em] text-[#071014]">
-              Hey, thank you!
+              Thank you!
             </h3>
             <p className="mx-auto mt-3 max-w-sm text-base font-semibold leading-7 text-[#071014]/62">
-              You are on our top priority list. We felt the love, and we will
-              make sure you hear from us first.
+              Your query has been sent. We will get back to you as soon as we can.
             </p>
             <Button
               type="button"
               onClick={() => setOpen(false)}
               className="mt-6 rounded-2xl bg-gradient-to-r from-[#0f7896] to-[#1294ba] px-7 py-5 font-extrabold text-white hover:from-[#1294ba] hover:to-[#0f7896]"
             >
-              Lovely, thanks
+              Close
             </Button>
           </div>
         ) : (
           <form onSubmit={submitWaitlist} className="mt-3 grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-[#071014]/68">
+                <label htmlFor="query-name" className="text-sm font-semibold text-[#071014]/68">
                   Name
                 </label>
                 <Input
+                  id="query-name"
                   name="name"
                   required
                   placeholder="Dr. John Doe"
@@ -224,10 +223,11 @@ export function WaitlistDialog({
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-[#071014]/68">
+                <label htmlFor="query-email" className="text-sm font-semibold text-[#071014]/68">
                   Email
                 </label>
                 <Input
+                  id="query-email"
                   name="email"
                   type="email"
                   required
@@ -239,11 +239,11 @@ export function WaitlistDialog({
 
             <div className="grid gap-4 sm:grid-cols-[0.8fr_1.2fr]">
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-[#071014]/68">
+                <label htmlFor="query-country" className="text-sm font-semibold text-[#071014]/68">
                   Country
                 </label>
                 <Select value={country} onValueChange={setCountry}>
-                  <SelectTrigger className="h-12 w-full rounded-2xl border-[#0f7896]/14 bg-cyan-50/60">
+                  <SelectTrigger id="query-country" className="h-12 w-full rounded-2xl border-[#0f7896]/14 bg-cyan-50/60">
                     <SelectValue placeholder="Country" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
@@ -259,10 +259,11 @@ export function WaitlistDialog({
                 </Select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-semibold text-[#071014]/68">
+                <label htmlFor="query-phone" className="text-sm font-semibold text-[#071014]/68">
                   Number
                 </label>
                 <Input
+                  id="query-phone"
                   name="phone"
                   type="tel"
                   required
@@ -279,10 +280,11 @@ export function WaitlistDialog({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#071014]/68">
+              <label htmlFor="query-title" className="text-sm font-semibold text-[#071014]/68">
                 Title
               </label>
               <Input
+                id="query-title"
                 name="title"
                 placeholder="Urologist, resident, doctor, educator..."
                 className="h-12 rounded-2xl border-[#0f7896]/14 bg-cyan-50/60"
@@ -290,10 +292,11 @@ export function WaitlistDialog({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#071014]/68">
+              <label htmlFor="query-institute" className="text-sm font-semibold text-[#071014]/68">
                 Current Institute/Trust
               </label>
               <Input
+                id="query-institute"
                 name="currentInstitute"
                 placeholder="NHS Trust, hospital, medical college..."
                 className="h-12 rounded-2xl border-[#0f7896]/14 bg-cyan-50/60"
@@ -301,12 +304,14 @@ export function WaitlistDialog({
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-[#071014]/68">
-                Let us know you were here
+              <label htmlFor="query-note" className="text-sm font-semibold text-[#071014]/68">
+                Your query
               </label>
               <Textarea
+                id="query-note"
                 name="note"
-                placeholder="Where are you in your FRCS journey? What should we know?"
+                required
+                placeholder="How can we help you?"
                 className="min-h-28 rounded-2xl border-[#0f7896]/14 bg-cyan-50/60"
               />
             </div>
@@ -318,7 +323,7 @@ export function WaitlistDialog({
               disabled={status === "submitting"}
               className="mt-2 rounded-2xl bg-gradient-to-r from-[#0f7896] to-[#1294ba] py-6 text-base font-extrabold text-white hover:from-[#1294ba] hover:to-[#0f7896]"
             >
-              {status === "submitting" ? "Joining..." : "Join Waitlist"}
+              {status === "submitting" ? "Sending..." : "Send Query"}
               <Send className="h-4 w-4" />
             </Button>
           </form>

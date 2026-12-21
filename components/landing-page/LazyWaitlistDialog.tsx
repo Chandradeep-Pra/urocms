@@ -11,7 +11,7 @@ type WaitlistDialogProps = {
 };
 
 export function LazyWaitlistDialog({
-  triggerLabel = "Join Waitlist",
+  triggerLabel = "Write a Query",
   triggerClassName = "",
 }: {
   triggerLabel?: string;

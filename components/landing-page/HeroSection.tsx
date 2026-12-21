@@ -37,12 +37,14 @@ export function  HeroSection() {
 
           <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-row sm:justify-center lg:justify-start">
   <LazyLaunchSoonDialog
+    store="apple"
     icon="/apple-logo.webp"
     eyebrow="Download on the"
     label="App Store"
   />
 
   <LazyLaunchSoonDialog
+    store="google"
     icon="/google-play.webp"
     eyebrow="Get it on"
     label="Google Play"

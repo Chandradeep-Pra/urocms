@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessageSquareText, RefreshCw, Star } from "lucide-react";
 import { adminFetch } from "@/lib/client/adminApi";
+import LandingWaitlist from "@/components/dashboard/LandingWaitlist";
 import type { FeedbackInboxResponse, FeedbackInboxItem, FeedbackFilter } from "@/lib/experienceFeedback";
 
 function FeedbackCard({ item }: { item: FeedbackInboxItem }) {
@@ -37,8 +38,9 @@ function FeedbackCard({ item }: { item: FeedbackInboxItem }) {
 }
 
 export default function FeedbackInbox() {
-  const [filters, setFilters] = useState<FeedbackFilter[]>([]);
+  const [filters, setFilters] = useState<FeedbackFilter[]>([{ key: "all", label: "All Feedbacks", count: 0 }]);
   const [category, setCategory] = useState("all");
+  const [showWaitlists, setShowWaitlists] = useState(false);
   const [items, setItems] = useState<FeedbackInboxItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,30 +71,37 @@ export default function FeedbackInbox() {
   }, [category]);
 
   useEffect(() => {
-    setItems([]); setCursor(null);
-    void load();
-    return invalidateRequests;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setItems([]); setCursor(null);
+      void load();
+    });
+    return () => { active = false; invalidateRequests(); };
   }, [load, invalidateRequests]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-8">
+    <div className={showWaitlists ? "space-y-6 pb-8" : "mx-auto max-w-6xl space-y-6 pb-8"}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <span className="rounded-2xl bg-primary/10 p-3 text-primary"><MessageSquareText size={24} /></span>
           <div><h1 className="text-2xl font-semibold text-slate-900">Feedbacks</h1><p className="mt-1 text-sm text-slate-500">Candidate ratings and reviews across mocks, AI viva, web, and mobile.</p></div>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading || loadingMore} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50"><RefreshCw size={15} />Refresh</button>
+        {!showWaitlists && <button type="button" onClick={() => void load()} disabled={loading || loadingMore} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50"><RefreshCw size={15} />Refresh</button>}
       </header>
-      {filters.length > 0 && <nav aria-label="Feedback categories" className="flex flex-wrap gap-2">
-        {filters.map(filter => <button key={filter.key} type="button" aria-pressed={category === filter.key} onClick={() => setCategory(filter.key)} className={`inline-flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition ${category === filter.key ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>
-          {filter.label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${category === filter.key ? "bg-white/20" : "bg-slate-100"}`}>{filter.count}</span>
+      <nav aria-label="Feedback categories" className="flex flex-wrap gap-2">
+        {filters.map(filter => <button key={filter.key} type="button" aria-pressed={!showWaitlists && category === filter.key} onClick={() => { setShowWaitlists(false); setCategory(filter.key); }} className={`inline-flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition ${!showWaitlists && category === filter.key ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>
+          {filter.label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${!showWaitlists && category === filter.key ? "bg-white/20" : "bg-slate-100"}`}>{filter.count}</span>
         </button>)}
-      </nav>}
+        <button type="button" aria-pressed={showWaitlists} onClick={() => setShowWaitlists(true)} className={`inline-flex items-center rounded-full border px-4 py-2.5 text-sm font-medium transition ${showWaitlists ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>Waitlists</button>
+      </nav>
+      {showWaitlists ? <LandingWaitlist /> : <>
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button type="button" className="ml-2 font-semibold underline" onClick={() => void load(cursor && items.length ? cursor : null)}>Try again</button></div>}
       {loading ? <div role="status" className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-20 text-sm text-slate-500"><Loader2 className="animate-spin" size={20} />Loading feedback…</div>
         : items.length ? <div className="space-y-4">{items.map(item => <FeedbackCard key={`${item.category}-${item.id}`} item={item} />)}</div>
           : !error && <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-20 text-center"><MessageSquareText className="mx-auto text-slate-300" size={36} /><h2 className="mt-4 font-semibold text-slate-800">No feedback yet</h2><p className="mt-2 text-sm text-slate-500">New responses will appear here when candidates share them.</p></div>}
       {!loading && cursor && <div className="text-center"><button type="button" disabled={loadingMore} onClick={() => void load(cursor)} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{loadingMore && <Loader2 size={16} className="animate-spin" />}{loadingMore ? "Loading…" : "Load more feedback"}</button></div>}
+      </>}
     </div>
   );
 }
