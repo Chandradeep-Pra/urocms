@@ -29,6 +29,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { SidebarBell } from "./activity/SidebarBell";
 
 export const nav = [
   {
@@ -55,7 +56,7 @@ export const nav = [
       { name: "Feedback Links", href: "/dashboard/content/feedback", icon: Link2 },
       { name: "Testimonials", href: "/dashboard/content/testimonials", icon: Sparkles },
       { name: "Announcements", href: "/dashboard/content/announcement", icon: Megaphone },
-      { name: "Notifications", href: "/dashboard/content/notifications", icon: Bell },
+      { name: "Student Notifications", href: "/dashboard/content/notifications", icon: Bell },
       { name: "Exam Schedules", href: "/dashboard/content/exams", icon: CalendarCheck2 },
       // { name: "Resources", href: "/dashboard/content/resources", icon: FileText },
     ],
@@ -217,6 +218,7 @@ export default function Sidebar() {
         </button>
       </div>
 
+      <SidebarBell collapsed={collapsed} />
       <nav className="space-y-1.5 text-sm">
           {nav.map((item) => {
             const Icon = item.icon;

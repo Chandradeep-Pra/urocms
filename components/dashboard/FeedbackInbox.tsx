@@ -39,8 +39,10 @@ function FeedbackCard({ item }: { item: FeedbackInboxItem }) {
 
 export default function FeedbackInbox() {
   const [filters, setFilters] = useState<FeedbackFilter[]>([{ key: "all", label: "All Feedbacks", count: 0 }]);
-  const [category, setCategory] = useState("all");
-  const [showWaitlists, setShowWaitlists] = useState(false);
+  const [link] = useState(() => new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
+  const [entry, setEntry] = useState(link.get("entry"));
+  const [category, setCategory] = useState(() => link.get("category") || "all");
+  const [showWaitlists, setShowWaitlists] = useState(() => link.get("tab") === "waitlist");
   const [items, setItems] = useState<FeedbackInboxItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +57,7 @@ export default function FeedbackInbox() {
     if (next) setLoadingMore(true); else setLoading(true);
     try {
       const params = new URLSearchParams({ category });
+      if (entry && /^[a-f0-9]{64}$/.test(entry)) params.set("entry", entry);
       if (next) params.set("cursor", next);
       const response = await adminFetch(`/api/experience-feedback?${params}`, { cache: "no-store" });
       const data = await response.json() as FeedbackInboxResponse & { error?: string };
@@ -68,7 +71,7 @@ export default function FeedbackInbox() {
     } finally {
       if (version === requestVersion.current) { setLoading(false); setLoadingMore(false); }
     }
-  }, [category]);
+  }, [category, entry]);
 
   useEffect(() => {
     let active = true;
@@ -90,12 +93,13 @@ export default function FeedbackInbox() {
         {!showWaitlists && <button type="button" onClick={() => void load()} disabled={loading || loadingMore} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50"><RefreshCw size={15} />Refresh</button>}
       </header>
       <nav aria-label="Feedback categories" className="flex flex-wrap gap-2">
-        {filters.map(filter => <button key={filter.key} type="button" aria-pressed={!showWaitlists && category === filter.key} onClick={() => { setShowWaitlists(false); setCategory(filter.key); }} className={`inline-flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition ${!showWaitlists && category === filter.key ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>
+        {filters.map(filter => <button key={filter.key} type="button" aria-pressed={!showWaitlists && category === filter.key} onClick={() => { setEntry(null); setShowWaitlists(false); setCategory(filter.key); }} className={`inline-flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition ${!showWaitlists && category === filter.key ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>
           {filter.label}<span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${!showWaitlists && category === filter.key ? "bg-white/20" : "bg-slate-100"}`}>{filter.count}</span>
         </button>)}
-        <button type="button" aria-pressed={showWaitlists} onClick={() => setShowWaitlists(true)} className={`inline-flex items-center rounded-full border px-4 py-2.5 text-sm font-medium transition ${showWaitlists ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>Waitlists</button>
+        <button type="button" aria-pressed={showWaitlists} onClick={() => { setEntry(null); setShowWaitlists(true); }} className={`inline-flex items-center rounded-full border px-4 py-2.5 text-sm font-medium transition ${showWaitlists ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-600 hover:border-primary/40 hover:text-primary"}`}>Waitlists</button>
       </nav>
-      {showWaitlists ? <LandingWaitlist /> : <>
+      {entry && <button className="text-sm font-semibold text-teal-700" onClick={() => setEntry(null)}>Show all submissions</button>}
+      {showWaitlists ? <LandingWaitlist entry={entry} /> : <>
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button type="button" className="ml-2 font-semibold underline" onClick={() => void load(cursor && items.length ? cursor : null)}>Try again</button></div>}
       {loading ? <div role="status" className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white py-20 text-sm text-slate-500"><Loader2 className="animate-spin" size={20} />Loading feedback…</div>
         : items.length ? <div className="space-y-4">{items.map(item => <FeedbackCard key={`${item.category}-${item.id}`} item={item} />)}</div>

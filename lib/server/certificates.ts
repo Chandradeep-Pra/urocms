@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { createHash, randomBytes } from "node:crypto";
 import {
   getAdminAuth,
@@ -150,6 +151,9 @@ export async function deliverCertificate(
       });
       sent = true;
     } catch (error) {
+      await notifyAdmin({ group: "System", key: "certificate-email:" + id + ":" + Date.now(),
+        rollup: "certificate-email:" + id, critical: true, title: "Certificate email failed", preview: id,
+        url: "/dashboard/content/issue/certificate" });
       console.error(
         "Certificate email delivery failed",
         id,

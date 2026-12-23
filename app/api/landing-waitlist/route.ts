@@ -30,6 +30,14 @@ export async function GET(req: NextRequest) {
 
   try {
     const collection = getAdminDb().collection("joinlist");
+    const entry = req.nextUrl.searchParams.get("entry");
+    if (entry && /^[a-zA-Z0-9]{20}$/.test(entry)) {
+      const doc = await collection.doc(entry).get();
+      const data = doc.data();
+      const items = data ? [{ id: doc.id, name: data.name, phone: data.phone, country: data.country, title: data.title,
+        currentInstitute: data.currentInstitute, note: data.note, createdAt: data.createdAt, email: data.email }] : [];
+      return NextResponse.json({ items, total: items.length, nextCursor: null, countries: [] }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     let query = collection.orderBy("createdAt", sort).orderBy(FieldPath.documentId(), sort);
     if (position) query = query.startAfter(position.time, position.id);
     const [pageSnapshot, countryMatches, count, countrySnapshot] = await Promise.all([

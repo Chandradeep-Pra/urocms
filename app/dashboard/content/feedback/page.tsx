@@ -92,6 +92,9 @@ export default function FeedbackLinksPage() {
         throw new Error(data?.error || "Failed to load feedback forms");
       }
       setItems(Array.isArray(data.forms) ? data.forms : []);
+      const formId = new URLSearchParams(window.location.search).get("form");
+      const linked = formId && data.forms?.find((item: FeedbackFormItem) => item.id === formId);
+      if (linked) void viewResponses(linked);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load feedback forms");
     } finally {
@@ -175,7 +178,9 @@ export default function FeedbackLinksPage() {
       if (!res.ok) {
         throw new Error(data?.error || "Failed to load responses");
       }
-      setResponses(Array.isArray(data.responses) ? data.responses : []);
+      const entry = new URLSearchParams(window.location.search).get("entry");
+      const rows: FeedbackResponseItem[] = Array.isArray(data.responses) ? data.responses : [];
+      setResponses(entry ? rows.sort((a,b) => Number(b.id === entry) - Number(a.id === entry)) : rows);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load responses");
     } finally {

@@ -30,7 +30,7 @@ import type {
 } from "@/components/dashboard/plan-creator/types";
 
 export default function PlanCreatorPage() {
-  const [activeTab, setActiveTab] = useState("builder");
+  const [activeTab, setActiveTab] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "waitlist" ? "waitlist" : "builder");
   const [catalog, setCatalog] = useState<CatalogResponse>(emptyCatalog);
   const [plans, setPlans] = useState<PricingPlan[]>([]);
   const [coupons, setCoupons] = useState<PricingCoupon[]>([]);
@@ -54,7 +54,9 @@ export default function PlanCreatorPage() {
       setCatalog(data.catalog);
       setPlans(data.plans || []);
       setCoupons(data.coupons || []);
-      setWaitlistResponses(data.waitlistResponses || []);
+      const entry = new URLSearchParams(window.location.search).get("entry");
+      const responses: PricingPlanWaitlistResponse[] = data.waitlistResponses || [];
+      setWaitlistResponses(entry ? responses.sort((a,b) => Number(b.id === entry) - Number(a.id === entry)) : responses);
     })
     .catch(error => { toast.error(error instanceof Error ? error.message : "Failed to load pricing plans"); })
     .finally(() => setLoading(false));

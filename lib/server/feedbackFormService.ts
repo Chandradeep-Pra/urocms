@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -286,6 +287,9 @@ export async function submitFeedbackResponse(
     updatedAt: FieldValue.serverTimestamp(),
   });
 
+  await notifyAdmin({ group: "Feedback", key: "form:" + docRef.id, title: "Feedback from " + fullName,
+    preview: feedback, detail: [form.title, feedback, email, currentInstitute, currentRole, examTrack].filter(Boolean).join("\n"),
+    url: "/dashboard/content/feedback?form=" + form.id + "&entry=" + docRef.id });
   const responseDoc = await docRef.get();
 
   return {

@@ -73,7 +73,8 @@ export default function AdminVideoPage() {
   const fetchVideos = async () => {
     const res = await adminFetch("/api/videos/videoItem");
     const data = await res.json();
-    setVideos(data);
+    const target = new URLSearchParams(window.location.search).get("video");
+    setVideos(target && Array.isArray(data) ? data.sort((a,b) => Number(b.id === target) - Number(a.id === target)) : data);
   };
 
   const refreshLibrary = async () => {

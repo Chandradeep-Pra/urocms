@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -126,6 +127,8 @@ export async function synchronizePayment(purchaseId: string, captureApproved = f
       tx.set(captureRef, { purchaseId, paypalOrderId: order.id, environment: purchase.environment, verifiedAt: now }, { merge: true });
       tx.update(ref, { status: "REVERSED", paypalCaptureId: captureId, reversedAt: now, nextReconcileAt: null, needsReconciliation: false, updatedAt: now });
     });
+    if (purchase.status !== "REVERSED") await notifyAdmin({ group: "Payments", key: "reversed:" + purchaseId,
+      title: "PayPal payment reversed", critical: true, preview: purchaseId, url: "/dashboard/users/" + encodeURIComponent(purchase.userId) });
     return { purchaseId, status: "REVERSED", pending: false };
   }
   if (capture.status === "COMPLETED" && ["CREATED", "PENDING"].includes(purchase.status)) {
@@ -150,6 +153,15 @@ export async function synchronizePayment(purchaseId: string, captureApproved = f
     });
   }
   const latest = (await ref.get()).data()!;
+  if (latest.status !== purchase.status && ["FAILED", "REFUNDED"].includes(latest.status)) {
+    await notifyAdmin({ group: "Payments", key: latest.status + ":" + purchaseId,
+      title: latest.status === "FAILED" ? "PayPal payment failed" : "PayPal payment refunded",
+      critical: latest.status === "FAILED", preview: [latest.planNameSnapshot, purchaseId].join(" - "),
+      url: "/dashboard/users/" + encodeURIComponent(latest.userId) });
+  }
+  if (latest.refundReviewRequired && !purchase.refundReviewRequired) await notifyAdmin({
+    group: "Payments", key: "partial:" + purchaseId, title: "Partial refund for review",
+    critical: true, preview: purchaseId, url: "/dashboard/users/" + encodeURIComponent(latest.userId) });
   const age = Date.now() - (paymentDate(latest.createdAt)?.getTime() || 0);
   const stop = ["REFUNDED", "REVERSED", "FAILED", "CANCELLED"].includes(latest.status) || age > 190 * 86400000;
   await ref.update({ verifiedAt: now, nextReconcileAt: stop ? null : new Date(Date.now() + (latest.status === "COMPLETED" ? 86400000 : 3600000)), needsReconciliation: !stop, updatedAt: now });

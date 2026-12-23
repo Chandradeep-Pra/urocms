@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { deliverPayPalReceipt, processPayPalEvent, recoverPaymentOrder, synchronizePayment } from "@/lib/server/paypalPaymentService";
 import { paypalConfig } from "@/lib/server/paypalService";
@@ -26,6 +27,8 @@ export async function POST(req: Request) {
     }
     const mail = await db.collection("paypalMailOutbox").where("nextAttemptAt", "<=", now).orderBy("nextAttemptAt").limit(10).get();
     for (const item of mail.docs) { try { await deliverPayPalReceipt(item.id); succeeded++; } catch { deferred++; } }
+    if (deferred) await notifyAdmin({ group: "System", key: "reconcile:" + now.getTime(), rollup: "paypal",
+      title: "PayPal retries scheduled", preview: deferred + " tasks deferred", url: "/dashboard/activity?group=Payments" });
     return paymentJson({ succeeded, deferred });
   } catch (error) { return paymentErrorResponse(error); }
 }

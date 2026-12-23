@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { frcsPricingPresets } from "@/lib/pricingPresets";
@@ -649,6 +650,9 @@ export async function createPricingPlanWaitlistEntry(input: PricingPlanWaitlistI
     createdAt: FieldValue.serverTimestamp(),
   });
 
+  await notifyAdmin({ group: "Queries", key: "plan:" + docRef.id, title: "Plan waitlist - " + input.name,
+    preview: String(plan.name || "Pricing enquiry"), detail: [plan.name, input.email, input.institution].join("\n"),
+    url: "/dashboard/system/plan-creator?tab=waitlist&entry=" + docRef.id });
   return docRef.id;
 }
 
@@ -761,6 +765,9 @@ export async function createPlanMaterialRequest(input: {
     source: "checkout-unavailable",
     createdAt: FieldValue.serverTimestamp(),
   });
+  await notifyAdmin({ group: "Queries", key: "material:" + docRef.id, title: "Course enquiry - " + input.name,
+    preview: String(input.requestedCourseMaterial), detail: [plan.name, input.email, input.requestedCourseMaterial].join("\n"),
+    url: "/dashboard/system/plan-creator?tab=waitlist&entry=" + docRef.id });
   return { id: docRef.id, planName: String(plan.name ?? "Untitled plan") };
 }
 

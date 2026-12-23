@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { normalizeEmail } from "@/lib/server/userIdentity";
@@ -241,6 +242,7 @@ export async function completeAppUserProfile(input: CompleteProfileInput) {
     }
 
     return {
+      firstCompletion: !targetCurrent.profileCompletedAt,
       uid: targetUserId,
       tier: resolvedTier,
       email: String(payload.email ?? "").trim() || null,
@@ -250,7 +252,10 @@ export async function completeAppUserProfile(input: CompleteProfileInput) {
     };
   });
 
-  return result;
+  const { firstCompletion, ...profile } = result;
+  if (firstCompletion) await notifyAdmin({ group: "Users", key: "profile:" + profile.uid, title: "New registration",
+    preview: profile.name, url: "/dashboard/users/" + encodeURIComponent(profile.uid), rollup: "registration" });
+  return profile;
 }
 
 export async function markWelcomeEmailSent(uid: string) {

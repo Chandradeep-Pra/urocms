@@ -18,7 +18,7 @@ type Entry = {
 
 type Sort = "asc" | "desc";
 
-export default function LandingWaitlist() {
+export default function LandingWaitlist({ entry }: { entry?: string | null }) {
   const [items, setItems] = useState<Entry[]>([]);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -35,6 +35,7 @@ export default function LandingWaitlist() {
     setError("");
     try {
       const params = new URLSearchParams();
+      if (entry) params.set("entry", entry);
       if (next) params.set("cursor", next);
       if (selectedCountry) params.set("country", selectedCountry);
       params.set("sort", dateSort);
@@ -53,7 +54,7 @@ export default function LandingWaitlist() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [entry]);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +68,7 @@ export default function LandingWaitlist() {
         <p className="text-sm text-slate-500">{total} submissions</p></div>
       <button type="button" disabled={loading} onClick={() => void load(null, 0, country, sort)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"><RefreshCw size={15} />Refresh</button>
     </div>
-    <div className="flex flex-wrap gap-3 text-sm">
+    {!entry && <div className="flex flex-wrap gap-3 text-sm">
       <label className="flex items-center gap-2 text-slate-600">Country
         <select value={country} disabled={loading} onChange={event => {
           const value = event.target.value;
@@ -87,7 +88,7 @@ export default function LandingWaitlist() {
           <option value="desc">Newest first</option><option value="asc">Oldest first</option>
         </select>
       </label>
-    </div>
+    </div>}
     {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error} <button type="button" className="ml-2 font-semibold underline" onClick={() => void load(pageCursors[page], page, country, sort)}>Try again</button></div>}
     {loading && !items.length ? <div role="status" className="flex justify-center py-20"><Loader2 className="animate-spin text-slate-500" /></div>
       : !items.length && !error ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-20 text-center"><Users className="mx-auto text-slate-300" size={36} /><p className="mt-4 font-semibold text-slate-800">No waitlist submissions yet</p></div> : null}

@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 
@@ -48,6 +49,9 @@ export async function POST(req: NextRequest) {
 
     const docRef = await getAdminDb().collection("joinlist").add(payload);
 
+    await notifyAdmin({ group: "Queries", key: "query:" + docRef.id, title: "Query from " + name,
+      preview: note || email, detail: [note, name, email, country, phone, title, currentInstitute].filter(Boolean).join("\n"),
+      url: "/dashboard/system/feedbacks?tab=waitlist&entry=" + docRef.id });
     return NextResponse.json({
       success: true,
       id: docRef.id,

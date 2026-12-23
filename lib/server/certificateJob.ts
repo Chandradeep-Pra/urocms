@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { randomUUID } from "node:crypto";
 import { FieldPath } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -35,7 +36,13 @@ export async function runCertificateJob() {
       }
       await ref.set({cursor}, {merge:true});
     }
+    if (failed) await notifyAdmin({ group: "System", key: "cert:" + owner, critical: true,
+      title: "Certificate checks failed", preview: failed + " of " + processed + " candidates affected", url: "/dashboard/content/issue/certificate" });
     return {processed, failed, complete};
+  } catch (error) {
+    await notifyAdmin({ group: "System", key: "cert:" + owner, critical: true, title: "Certificate job failed",
+      preview: "Review the scheduled certificate checks.", url: "/dashboard/content/issue/certificate" });
+    throw error;
   } finally {
     await db.runTransaction(async tx => {
       if ((await tx.get(ref)).get("owner") === owner)

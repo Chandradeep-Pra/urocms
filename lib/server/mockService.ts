@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { loadTestQuestions } from "./testQuestions";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
@@ -509,7 +510,7 @@ async function addMockAttempt(id: string, input: MockAttemptInput) {
     completionKey: completion.id,
   };
 
-  return getAdminDb().runTransaction(async (transaction) => {
+  const result = await getAdminDb().runTransaction(async (transaction) => {
     const [latest, savedCompletion] = await Promise.all([
       transaction.get(mockRef), transaction.get(completionRef),
     ]);
@@ -527,6 +528,10 @@ async function addMockAttempt(id: string, input: MockAttemptInput) {
     transaction.update(mockRef, { attempts, attemptsCount: attempts.length, updatedAt: FieldValue.serverTimestamp() });
     return { attemptsCount: attempts.length, attempt: nextAttempt, replacedExisting: false, alreadyRecorded: false };
   });
+  if (!result.alreadyRecorded) await notifyAdmin({ group: "Assessments", key: mockRef.id + ":" + completion.id,
+    title: "Mock submitted", preview: String(mockData.title || "Mock assessment"), rollup: mockRef.id,
+    url: "/dashboard/assesments/grand-mocks/" + encodeURIComponent(mockRef.id) });
+  return result;
 }
 
 export async function getPublicMockResults(id: string, allowRestricted = false) {

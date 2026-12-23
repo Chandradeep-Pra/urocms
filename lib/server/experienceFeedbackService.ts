@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { createHash } from "node:crypto";
 import { FieldPath } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -122,6 +123,14 @@ export async function submitExperienceFeedback(value: unknown, options: { platfo
     });
     return { alreadyRecorded: false };
   });
+  if (!result.alreadyRecorded) {
+    const scores = Object.entries(input.ratings).map(([k,v]) => (RATING_LABELS[k] || k) + " " + v + "/5").join(" / ");
+    await notifyAdmin({ group: input.contentReport ? "Assessments" : "Feedback", key: category + ":" + id,
+      title: input.contentReport ? "AI content report" : definition.label + " - " + (text(options.user?.name || input.candidate.name) || "Anonymous"),
+      preview: input.comment || input.reason || scores, critical: !!input.contentReport,
+      detail: [contextTitle, scores, input.reason, input.comment, email].filter(Boolean).join("\n"),
+      url: "/dashboard/system/feedbacks?category=" + category + "&entry=" + id });
+  }
   return { success: true, id, ...result };
 }
 
@@ -145,7 +154,7 @@ function decodeCursor(value: string | null, category: string): Cursor {
   } catch { throw new FeedbackError("Invalid feedback page cursor."); }
 }
 
-export async function listExperienceFeedback(params: { category?: string | null; cursor?: string | null; limit?: string | null } = {}): Promise<FeedbackInboxResponse> {
+export async function listExperienceFeedback(params: { entry?: string | null; category?: string | null; cursor?: string | null; limit?: string | null } = {}): Promise<FeedbackInboxResponse> {
   const category = params.category || "all";
   if (category !== "all" && !CATEGORIES.some(item => item.key === category)) throw new FeedbackError("Unknown feedback category.");
   const limit = params.limit ? Number(params.limit) : 25;
@@ -156,6 +165,7 @@ export async function listExperienceFeedback(params: { category?: string | null;
     Promise.all(CATEGORIES.map(async item => ({ key: item.key, label: item.label, count: (await getAdminDb().collection(item.collection).count().get()).data().count }))),
     Promise.all(selected.map(async item => {
       let query = getAdminDb().collection(item.collection).orderBy("submittedAt", "desc").orderBy(FieldPath.documentId(), "desc");
+      if (params.entry && /^[a-f0-9]{64}$/.test(params.entry)) query = query.where(FieldPath.documentId(), "==", params.entry);
       const position = cursor.positions[item.key];
       if (position) query = query.startAfter(position.time, position.id);
       const snapshot = await query.limit(limit + 1).get();

@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { playVideoFromFirestore, syncDriveVideoToStorage } from "@/lib/server/firestoreVideoService";
 import {
@@ -191,5 +192,13 @@ export async function prepareAdminVideoPlayback(videoId: string) {
 }
 
 export async function syncAdminVideoToStorage(videoId: string) {
-  return syncDriveVideoToStorage(videoId);
+  try {
+    return await syncDriveVideoToStorage(videoId);
+  } catch (error) {
+    const reason = error instanceof Error && error.message.includes("Drive") ? "Check Drive file access" : "Check video and storage access";
+    await notifyAdmin({ group: "System", key: "sync:" + videoId + ":" + Date.now(), rollup: "sync:" + videoId,
+      critical: true, title: "Video sync failed", preview: reason + " - " + videoId,
+      url: "/dashboard/content/videos?video=" + encodeURIComponent(videoId) });
+    throw error;
+  }
 }

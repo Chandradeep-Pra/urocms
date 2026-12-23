@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { getAdminAuth, getAdminDb, getResolvedAdminStorageBucket } from "@/lib/firebaseAdmin";
 
 const USER_SCOPED_ITEM_COLLECTIONS = [
@@ -97,6 +98,8 @@ export async function deleteAppAccount(params: {
   );
 
   await deleteFirebaseAuthUser(params.authUid);
+  await notifyAdmin({ group: "Users", key: "deleted:" + params.canonicalUid,
+    title: "Account deleted", preview: "A candidate completed account deletion.", url: "/dashboard/users" });
 
   return {
     success: true,

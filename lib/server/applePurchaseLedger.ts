@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { Environment, DeliveryStatus, type JWSTransactionDecodedPayload } from "@apple/app-store-server-library";
@@ -118,6 +119,10 @@ export async function fulfillVerifiedApplePurchase(input: ApplePurchaseFulfillme
     }, { merge: true });
     return { alreadyCompleted: current?.fulfilled === true, planId: record.planId as string, accessEndsAt, refunded: record.status === "REFUNDED" || record.status === "REVOKED" };
   });
+  if (!result.alreadyCompleted && !result.refunded) await notifyAdmin({ group: "Payments", key: "apple:" + key,
+    title: "App Store purchase", preview: [plan.planName, data.currency, data.price! / 1000, data.environment].join(" "),
+    detail: [plan.planName, data.currency + " " + data.price! / 1000, data.environment, input.transactionId].join("\n"),
+    url: "/dashboard/users/" + encodeURIComponent(input.userId) });
   if (result.refunded) throw new ApplePaymentError("PURCHASE_REFUNDED", 409);
   return result;
 }
@@ -152,10 +157,11 @@ export async function processAppleNotification(signedPayload: string) {
     }
     await eventRef.set({ ...event, processed: true, outcome: "consumption-handled", receivedAt: new Date() }); return;
   }
-  await db.runTransaction(async tx => {
+  const changedUser = await db.runTransaction(async tx => {
     const [eventSnap, currentSnap] = await Promise.all([tx.get(eventRef), tx.get(ref)]);
     if (eventSnap.data()?.processed) return;
     const current = currentSnap.data();
+    let changed: string | undefined;
     const stateChange = ["REFUND", "REVOKE", "REFUND_REVERSED"].includes(event.type);
     if (stateChange && Number(current?.signedDate || 0) <= Number(data.signedDate || notification.signedDate)) {
       if (current?.userId && uid && current.userId !== uid) throw new ApplePaymentError("PURCHASE_ACCOUNT_MISMATCH", 403);
@@ -166,13 +172,18 @@ export async function processAppleNotification(signedPayload: string) {
         fulfilled: current?.fulfilled === true, signedDate: data.signedDate || notification.signedDate,
         lastNotification: event.type, updatedAt: new Date(),
       }, { merge: true });
+      if (current?.fulfilled) changed = current.userId;
       if (current?.fulfilled) tx.set(db.collection("purchases").doc(`apple_${key}`), {
         status: ["REFUNDED", "REVOKED"].includes(state.status) ? "REFUNDED" : "COMPLETED",
         refundedPercentage: state.refundedPercentage, updatedAt: new Date(),
       }, { merge: true });
     }
     tx.set(eventRef, { ...event, transactionId: data.transactionId, processed: true, receivedAt: new Date() });
+    return changed;
   });
+  if (changedUser) await notifyAdmin({ group: "Payments", key: "apple-event:" + eventRef.id,
+    title: "App Store " + event.type.toLowerCase().replaceAll("_", " "), preview: String(data.productId),
+    url: "/dashboard/users/" + encodeURIComponent(changedUser) });
 }
 
 export async function listApplePurchases(uid: string) {

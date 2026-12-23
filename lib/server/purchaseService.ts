@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { Timestamp } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { amountToMinor, paymentDate, paypalAccessPeriods, type PayPalGrant } from "@/lib/paypal-payments";
@@ -126,7 +127,7 @@ export async function completePurchase(input: { purchaseId: string; paypalOrderI
   if (!providerDate || providerDate.getTime() > Date.now() + 300000) throw new PayPalError("INVALID_PAYMENT_TIMESTAMP", 409);
   const db = getAdminDb(), ref = db.collection("purchases").doc(input.purchaseId);
   const captureRef = db.collection("paypalCaptures").doc(input.paypalCaptureId);
-  return db.runTransaction(async tx => {
+  const result = await db.runTransaction(async tx => {
     const [snap, captureSnap] = await Promise.all([tx.get(ref), tx.get(captureRef)]);
     if (!snap.exists) throw new PayPalError("PURCHASE_NOT_FOUND", 404);
     const purchase = snap.data()!;
@@ -156,6 +157,12 @@ export async function completePurchase(input: { purchaseId: string; paypalOrderI
     tx.set(captureRef, { purchaseId: ref.id, paypalOrderId: input.paypalOrderId, environment: input.environment,
       amountMinor: purchase.amountMinor, currency: purchase.currency, merchantId: input.merchantId, providerPaidAt: providerDate, verifiedAt: now });
     tx.set(db.collection("paypalMailOutbox").doc(ref.id), { purchaseId: ref.id, status: "PENDING", nextAttemptAt: now, createdAt: now });
-    return { alreadyCompleted: false, purchaseId: ref.id };
+    return { alreadyCompleted: false, purchaseId: ref.id, buyer: String(purchase.userId), plan: String(purchase.planNameSnapshot || "") };
   });
+  if (!result.alreadyCompleted && result.buyer) await notifyAdmin({
+    group: "Payments", key: "paid:" + ref.id, title: "PayPal payment received",
+    preview: [input.currency, input.amount, result.plan, input.environment].join(" "),
+    detail: [result.plan, input.currency + " " + input.amount, input.environment, ref.id].join("\n"),
+    url: "/dashboard/users/" + encodeURIComponent(result.buyer) });
+  return { alreadyCompleted: result.alreadyCompleted, purchaseId: result.purchaseId };
 }

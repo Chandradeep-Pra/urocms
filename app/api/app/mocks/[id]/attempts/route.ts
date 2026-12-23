@@ -1,3 +1,4 @@
+import { notifyAdmin } from "@/lib/server/adminActivity";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -177,6 +178,8 @@ export async function POST(
     });
 
     if (!transactionResult.alreadyRecorded) {
+      await notifyAdmin({ group: "Assessments", key: id + ":" + completion.id, title: "Mock submitted",
+        preview: String(mockTitle || "Mock assessment"), rollup: id, url: "/dashboard/assesments/grand-mocks/" + encodeURIComponent(id) });
       await updateUserStats(auth.user.uid, (current) => {
         const attemptCountBase = current.mocksAttempted + current.grandMocksAttempted;
         return {

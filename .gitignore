@@ -49,4 +49,5 @@ next-env.d.ts
 .test-artifacts/
 .performance-batches/
 /output/pdf/
-/tests/
+/tests/*
+!/tests/admin-activity.test.cjs
