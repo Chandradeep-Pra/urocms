@@ -37,7 +37,7 @@ export function readDeployedStorageEnv({
     || resource.containers?.[0]?.env;
   if (!Array.isArray(entries)) throw new Error("Cloud Run configuration has no container environment.");
   const env = {};
-  for (const name of ["GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS_JSON", "GOOGLE_CLOUD_STORAGE_BUCKET", "FIREBASE_STORAGE_BUCKET", "FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"]) {
+  for (const name of ["GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS_JSON", "GOOGLE_CLOUD_STORAGE_BUCKET", "CERTIFICATE_STORAGE_BUCKET", "FIREBASE_STORAGE_BUCKET", "FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"]) {
     const entry = entries.find(item => item.name === name);
     if (!entry) continue;
     if (typeof entry.value === "string") {

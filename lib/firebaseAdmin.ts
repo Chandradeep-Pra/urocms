@@ -61,6 +61,9 @@ export function getAdminStorage() {
 let resolvedAdminStorageBucketPromise: Promise<Bucket> | null = null;
 
 export async function getResolvedAdminStorageBucket() {
+  // Certificate creation and deletion must use the same explicit bucket, even on lookup failure.
+  const certificateBucket = process.env.CERTIFICATE_STORAGE_BUCKET?.trim();
+  if (certificateBucket) return getAdminStorage().bucket(certificateBucket);
   if (!resolvedAdminStorageBucketPromise) {
     resolvedAdminStorageBucketPromise = (async () => {
       const projectId = process.env.FIREBASE_PROJECT_ID?.trim() || "";

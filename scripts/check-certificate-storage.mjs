@@ -4,7 +4,7 @@ import { Storage } from "@google-cloud/storage";
 import { readDeployedStorageEnv, parseStorageCheckOptions } from "./check-video-storage-access.mjs";
 
 export async function checkCertificateStorage(env) {
-  const bucketName = env.FIREBASE_STORAGE_BUCKET?.trim();
+  const bucketName = env.CERTIFICATE_STORAGE_BUCKET?.trim() || env.FIREBASE_STORAGE_BUCKET?.trim();
   if (!bucketName || !env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY)
     throw new Error("Certificate Storage configuration is incomplete. Deployment stopped.");
   const storage = new Storage({projectId:env.FIREBASE_PROJECT_ID, credentials:{client_email:env.FIREBASE_CLIENT_EMAIL, private_key:env.FIREBASE_PRIVATE_KEY.replace(/\\n/g,"\n")}});
