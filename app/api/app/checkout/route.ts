@@ -1,3 +1,4 @@
+import { planBenefits } from "@/lib/server/planBenefits";
 import { paypalPublicConfig } from "@/lib/server/paypalService";
 import { paymentJson } from "@/lib/server/paypalPaymentHttp";
 import { NextRequest, NextResponse } from "next/server";
@@ -67,13 +68,11 @@ export async function GET(req: NextRequest) {
   }
 
   const plan = planDoc.data() ?? {};
-  const planCourseIds = Array.isArray(plan.accessScopes?.courseIds)
-    ? plan.accessScopes.courseIds.map((id: unknown) => String(id || "")).filter(Boolean)
-    : [];
-  if (planCourseIds.length === 0) {
+  const { courses, available } = planBenefits(plan);
+  if (!available) {
     return NextResponse.json({
       purchaseAvailable: false,
-      reason: "course-not-attached",
+      reason: "no-plan-benefits",
       message: "Purchase for this plan isn't available right now.",
       plan: {
         id: planDoc.id,
@@ -141,8 +140,8 @@ export async function GET(req: NextRequest) {
     purchaseAvailable: true,
     plan: {
       id: planDoc.id,
-      courseId: planCourseIds[0],
-      name: String(plan.name || "Selected course"),
+      courseId: courses[0] ?? null,
+      name: String(plan.name || "Selected plan"),
       description: String(plan.description || ""),
     },
     version: {

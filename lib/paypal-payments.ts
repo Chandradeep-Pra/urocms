@@ -25,7 +25,7 @@ export function paymentDate(value: unknown): Date | null {
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
 export type PayPalGrant = {
-  id: string; userId: string; courseId: string; planId: string; durationMonths: number;
+  id: string; userId: string; courseId: string | null; planId: string; durationMonths: number;
   status: string; verificationVersion: number; environment: string; purchasedAt: unknown; accessBaseEndsAt?: unknown;
 };
 /** Removing a refunded grant also removes its duration, preserving independent grants. */
@@ -36,9 +36,11 @@ export function paypalAccessPeriods(records: PayPalGrant[], uid: string, allowSa
     .sort((a, b) => (paymentDate(a.purchasedAt)?.getTime() || 0) - (paymentDate(b.purchasedAt)?.getTime() || 0) || a.id.localeCompare(b.id))
     .flatMap(r => {
       const start = paymentDate(r.purchasedAt)?.getTime();
-      if (!start || !r.courseId || !r.planId || !Number.isInteger(r.durationMonths) || r.durationMonths < 1 || r.durationMonths > 120) return [];
-      const base = Math.max(start, ends.get(r.courseId) || 0, paymentDate(r.accessBaseEndsAt)?.getTime() || 0);
-      const end = addMonthsClamped(base, r.durationMonths); ends.set(r.courseId, end);
+      if (!start || (!r.courseId && r.courseId !== null) || !r.planId || !Number.isInteger(r.durationMonths) || r.durationMonths < 1 || r.durationMonths > 120) return [];
+      // Only explicit null denotes standalone access. Preserve existing course renewals.
+      const key = r.courseId ? "course:" + r.courseId : "plan:" + r.planId;
+      const base = Math.max(start, ends.get(key) || 0, paymentDate(r.accessBaseEndsAt)?.getTime() || 0);
+      const end = addMonthsClamped(base, r.durationMonths); ends.set(key, end);
       return [{ ...r, accessStartsAt: new Date(start).toISOString(), accessEndsAt: new Date(end).toISOString() }];
     });
 }

@@ -301,10 +301,7 @@ export async function buildAppContentAccessContext(user: AppUserSession) {
       }, 0)
     );
   }, 0);
-  const planVivaMinutes =
-    typeof planAccess.plan?.vivaMinutes === "number" && planAccess.plan.vivaMinutes > 0
-      ? planAccess.plan.vivaMinutes
-      : 0;
+  const planVivaMinutes = planAccess.vivaMinutes;
   const baseFreeVivaMinutes = user.tier === "free" ? FREE_AI_VIVA_MINUTES : 0;
   const totalVivaMinutes = baseFreeVivaMinutes + vivaMinutesFromGrants + planVivaMinutes;
   const usedVivaMinutes =

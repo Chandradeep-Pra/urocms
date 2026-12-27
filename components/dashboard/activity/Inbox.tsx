@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   BookOpenCheck,
   CreditCard,
+  MailQuestion,
   MessageCircle,
   Star,
   Users,
@@ -30,6 +31,7 @@ import {
 } from "@/lib/adminActivity";
 
 export const style = {
+  "Purchase Query": [MailQuestion, "bg-cyan-50 text-cyan-700"],
   Queries: [MessageCircle, "bg-sky-50 text-sky-700"],
   Feedback: [Star, "bg-amber-50 text-amber-700"],
   Users: [Users, "bg-violet-50 text-violet-700"],

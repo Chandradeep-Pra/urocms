@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { JWT } from "google-auth-library";
 import { Storage } from "@google-cloud/storage";
 
 export const requiredStoragePermissions = [
@@ -36,7 +37,7 @@ export function readDeployedStorageEnv({
     || resource.containers?.[0]?.env;
   if (!Array.isArray(entries)) throw new Error("Cloud Run configuration has no container environment.");
   const env = {};
-  for (const name of ["GOOGLE_APPLICATION_CREDENTIALS_JSON", "GOOGLE_CLOUD_STORAGE_BUCKET", "FIREBASE_STORAGE_BUCKET", "FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"]) {
+  for (const name of ["GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL", "GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY", "GOOGLE_APPLICATION_CREDENTIALS_JSON", "GOOGLE_CLOUD_STORAGE_BUCKET", "FIREBASE_STORAGE_BUCKET", "FIREBASE_PROJECT_ID", "FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"]) {
     const entry = entries.find(item => item.name === name);
     if (!entry) continue;
     if (typeof entry.value === "string") {
@@ -52,6 +53,26 @@ export function readDeployedStorageEnv({
       qualified ? qualified[2] : secretName, "--project", qualified ? qualified[1] : project]);
   }
   return env;
+}
+
+// Bucket access alone does not prove the Drive source is readable.
+export async function checkDriveAccess(env, Client = JWT) {
+  const email = env.GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL;
+  const key = env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, "\n").trim();
+  if (!email || email === env.FIREBASE_CLIENT_EMAIL || !key?.includes("-----BEGIN PRIVATE KEY-----") || !key.includes("-----END PRIVATE KEY-----")) {
+    throw new Error("Restore the dedicated Drive service account and private key on Cloud Run before deploying.");
+  }
+  try {
+    const client = new Client({ email, key, scopes: ["https://www.googleapis.com/auth/drive.readonly"] });
+    const { data } = await client.request({
+      url: "https://www.googleapis.com/drive/v3/files", timeout: 15000,
+      params: { q: "trashed = false and mimeType contains 'video/'", supportsAllDrives: true,
+        includeItemsFromAllDrives: true, fields: "files(capabilities/canDownload)", pageSize: 100 },
+    });
+    if (!data.files?.some(file => file.capabilities?.canDownload)) throw new Error();
+  } catch {
+    throw new Error("Drive preflight failed. Check the Drive credentials and video sharing before deploying.");
+  }
 }
 
 export async function checkStorageAccess(env, { StorageClient = Storage } = {}) {
@@ -95,7 +116,10 @@ export function parseStorageCheckOptions(args) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const result = await checkStorageAccess(readDeployedStorageEnv(parseStorageCheckOptions(process.argv.slice(2))));
+    const env = readDeployedStorageEnv(parseStorageCheckOptions(process.argv.slice(2)));
+    const result = await checkStorageAccess(env);
+    await checkDriveAccess(env);
+    console.log("Drive preflight passed for downloadable video access.");
     console.log(`Storage preflight passed for ${result.bucket}: bucket inspection and video create/read/delete/list access.`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Storage preflight failed.");

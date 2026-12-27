@@ -183,7 +183,7 @@ export async function listAdminPaymentQueryNotifications(limit = 100) {
     return {
       id: doc.id,
       kind: "payment-query",
-      title: "Payment query raised",
+      title: data.kind === "mentor" ? "Connect to Mentor" : "Payment query raised",
       body: String(data.query || ""),
       name: String(data.name || ""),
       email: String(data.email || ""),

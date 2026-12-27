@@ -1,5 +1,6 @@
 export const groups = [
   "Queries",
+  "Purchase Query",
   "Feedback",
   "Users",
   "Payments",

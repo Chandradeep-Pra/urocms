@@ -13,7 +13,7 @@ export async function createPayment(buyer: Buyer, body: Record<string, unknown>)
   const config = paypalConfig();
   if (!buyer.email) throw new PayPalError("SIGN_IN_REQUIRED", 403);
   const planId = paymentId(body.planId, "PLAN"), versionId = paymentId(body.versionId || body.planVersionId, "VERSION");
-  const courseId = paymentId(body.courseId, "COURSE"), attemptId = paymentId(body.attemptId, "ATTEMPT");
+  const courseId = body.courseId == null ? null : paymentId(body.courseId, "COURSE"), attemptId = paymentId(body.attemptId, "ATTEMPT");
   if (attemptId.length < 20) throw new PayPalError("INVALID_ATTEMPT", 400);
   if (body.couponCode !== undefined && (typeof body.couponCode !== "string" || body.couponCode.length > 80)) throw new PayPalError("INVALID_COUPON", 400);
   const couponCode = String(body.couponCode || "").trim().toUpperCase();
@@ -33,7 +33,7 @@ export async function createPayment(buyer: Buyer, body: Record<string, unknown>)
       if ((await tx.get(ref)).exists) return;
       const now = new Date();
       tx.create(ref, { provider: "paypal", verificationVersion: 3, fingerprint, environment: config.environment, paypalAccountKey: config.accountKey, merchantId: null,
-        userId: buyer.uid, userEmail: buyer.email, userName: buyer.name, planId, planVersionId: versionId, courseId,
+        userId: buyer.uid, userEmail: buyer.email, userName: buyer.name, planId, planVersionId: versionId, courseId: pricing.courseId,
         planNameSnapshot: pricing.planName, courseNameSnapshot: pricing.courseName, durationMonths: pricing.durationMonths,
         originalAmount: pricing.originalAmount, discountAmount: pricing.discountAmount, taxAmount: pricing.taxAmount, paidAmount: pricing.paidAmount,
         amountMinor, currency: pricing.currency, couponCode: pricing.couponCode, checkoutIntent, financingStatus: "not_available",
@@ -59,7 +59,7 @@ export async function recoverPaymentOrder(id: string) {
   // Never recreate an unknown order beyond the conservative provider idempotency window.
   if (Date.now() - (paymentDate(purchase.createdAt)?.getTime() || 0) > 5 * 3600000) throw new PayPalError("PAYMENT_REVIEW_REQUIRED", 409);
   const order = await createPayPalOrder({ amount: { currency_code: purchase.currency, value: minorToAmount(purchase.amountMinor) }, purchaseId: id,
-    description: `${purchase.courseNameSnapshot} - ${purchase.planNameSnapshot}` });
+    description: purchase.courseId ? `${purchase.courseNameSnapshot} - ${purchase.planNameSnapshot}` : purchase.planNameSnapshot });
   paymentId(order.id, "PAYPAL_ORDER");
   // Only trust the recipient returned by PayPal for our server-created order.
   const merchantId = paymentId(order.purchase_units?.[0]?.payee?.merchant_id, "PAYPAL_MERCHANT");

@@ -177,17 +177,19 @@ async function resolveSinglePlanAccess(user: AppPlanUserInput): Promise<AppPlanA
   };
 }
 
-export async function resolveAppPlanAccess(user: AppPlanUserInput): Promise<AppPlanAccessSnapshot> {
+export async function resolveAppPlanAccess(user: AppPlanUserInput) {
   const result = await resolveSinglePlanAccess(user);
+  let vivaMinutes = Math.max(0, result.plan?.vivaMinutes || 0);
   for (const id of [...new Set([...(user.applePlanIds || []), ...(user.paypalPlanIds || [])])]) {
     if (id === result.plan?.id) continue;
     const doc = await getAdminDb().collection("pricingPlans").doc(id).get();
     const data = doc.data();
     if (!doc.exists || !data || data.isActive === false) continue;
+    if (Number.isFinite(data.vivaMinutes) && data.vivaMinutes > 0) vivaMinutes += data.vivaMinutes;
     const extra = buildEntitlements(normalizePlanSelection(data.selectedContent), normalizePlanAccessScopes(data.accessScopes));
     for (const key of Object.keys(result.entitlements) as (keyof AppPlanEntitlements)[]) {
       result.entitlements[key] = normalizeIdList([...result.entitlements[key], ...extra[key]]);
     }
   }
-  return result;
+  return { ...result, vivaMinutes };
 }

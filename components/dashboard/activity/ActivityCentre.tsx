@@ -708,7 +708,7 @@ function Workspace({
               href={selected.url}
             >
               Open{" "}
-              {selected.group === "Payments"
+              {selected.group === "Payments" || selected.group === "Purchase Query"
                 ? "user"
                 : selected.group === "Queries"
                   ? "enquiry"

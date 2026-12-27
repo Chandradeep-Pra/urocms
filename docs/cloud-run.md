@@ -274,7 +274,11 @@ bash scripts/deploy-cloud-shell.sh
 The script **builds and deploys** through `scripts/cloud-run.mjs`. It submits a
 configured Cloud Build and deploys the successful image by digest using `--image`
 (not `--source`). It preserves existing runtime variables, secrets, IAM, resources
-and scaling. Both Storage checks must pass before traffic switches. It no longer
+and scaling. Drive and Storage checks run before building and again on the candidate before traffic switches.
+Drive requires the hosted GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL and GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+to list a downloadable video. If this fails, check the account against the last working revision
+and verify Drive sharing. Use the repository deployment script. Older local wrappers that
+replace runtime settings from .env.prod can overwrite the Drive identity. It no longer
 creates a runtime JSON file or applies `--env-vars-file`. Node.js 20.12+ and local
 dependencies are required; a local app build or generated `.env.production` file
 is not needed.

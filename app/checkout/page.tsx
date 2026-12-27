@@ -17,7 +17,7 @@ type PaymentQuote = { total: number; taxAmount: number; originalAmount: number; 
 
 type AvailableCheckoutDetails = {
   purchaseAvailable: true;
-  plan: { id: string; courseId: string; name: string; description: string };
+  plan: { id: string; courseId: string | null; name: string; description: string };
   version: {
     id: string;
     months: number;

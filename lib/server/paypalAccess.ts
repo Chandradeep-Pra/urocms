@@ -13,7 +13,7 @@ export async function applyPayPalAccess(uid: string, original: Partial<AppUserSe
     .filter(p => Date.parse(p.accessStartsAt) <= Date.now() && Date.parse(p.accessEndsAt) > Date.now());
   user.paypalPlanIds = [...new Set(periods.map(p => p.planId))];
   if (periods.length) {
-    user.activeCourseIds = [...new Set([...(Array.isArray(original.activeCourseIds) ? original.activeCourseIds : []), ...periods.map(p => p.courseId)])];
+    user.activeCourseIds = [...new Set([...(Array.isArray(original.activeCourseIds) ? original.activeCourseIds : []), ...periods.flatMap(p => p.courseId ? [p.courseId] : [])])];
     user.tier = "paid";
     const primary = periods.sort((a, b) => b.accessEndsAt.localeCompare(a.accessEndsAt))[0];
     const currentEnd = paymentDate(original.planExpiresAt)?.getTime() || 0;

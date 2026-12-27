@@ -51,3 +51,4 @@ next-env.d.ts
 /output/pdf/
 /tests/*
 !/tests/admin-activity.test.cjs
+!/tests/standalone-plans.test.cjs

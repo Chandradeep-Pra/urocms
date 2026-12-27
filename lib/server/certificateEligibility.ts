@@ -40,7 +40,7 @@ async function enrollmentPeriods(uid: string) {
     (d) => ({ ...d.data(), id: d.id }) as PayPalGrant,
   );
   for (const p of paypalAccessPeriods(payments, uid, paypalSandboxAllowed()))
-    record(p.courseId, p.accessStartsAt, p.accessEndsAt);
+    if (p.courseId) record(p.courseId, p.accessStartsAt, p.accessEndsAt);
   for (const p of appleAccessPeriods(
     apple.docs.map((d) => d.data()),
     uid,

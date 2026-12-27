@@ -1,3 +1,4 @@
+import { planBenefits } from "@/lib/server/planBenefits";
 import { notifyAdmin } from "@/lib/server/adminActivity";
 import { Timestamp } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -17,17 +18,17 @@ function dateValue(value: unknown) {
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
 }
 
-export async function resolvePurchasePricing(input: { planId: string; versionId: string; courseId: string; couponCode?: string }) {
+export async function resolvePurchasePricing(input: { planId: string; versionId: string; courseId?: string | null; couponCode?: string }) {
   const db = getAdminDb();
-  const [planDoc, courseDoc] = await Promise.all([
-    db.collection("pricingPlans").doc(input.planId).get(),
-    db.collection("courses").doc(input.courseId).get(),
-  ]);
+  const planDoc = await db.collection("pricingPlans").doc(input.planId).get();
   if (!planDoc.exists || planDoc.data()?.isActive === false) throw new Error("Plan is unavailable");
-  if (!courseDoc.exists) throw new Error("Course is unavailable");
   const plan = planDoc.data() || {};
-  const courseIds = Array.isArray(plan.accessScopes?.courseIds) ? plan.accessScopes.courseIds.map(String) : [];
-  if (!courseIds.includes(input.courseId)) throw new Error("Plan does not belong to this course");
+  const { courses, available } = planBenefits(plan);
+  if (!available) throw new Error("Plan is unavailable");
+  const courseId = input.courseId ?? courses[0] ?? null;
+  if (courseId && !courses.includes(courseId)) throw new Error("Plan does not belong to this course");
+  const courseDoc = courseId ? await db.collection("courses").doc(courseId).get() : null;
+  if (courseDoc && !courseDoc.exists) throw new Error("Course is unavailable");
   const versions = Array.isArray(plan.versions) ? plan.versions : [];
   const legacy = { id: "legacy-default", months: plan.expiryMonths, price: plan.price, durationLabel: plan.durationLabel };
   const version = (input.versionId
@@ -77,8 +78,8 @@ export async function resolvePurchasePricing(input: { planId: string; versionId:
   return {
     planId: planDoc.id,
     versionId: String(version.id),
-    courseId: courseDoc.id,
-    courseName: String(courseDoc.data()?.title || plan.name || "Course"),
+    courseId,
+    courseName: String(courseDoc?.data()?.title || plan.name || "Course"),
     planName: String(plan.name || "Plan"),
     durationMonths: Number(version.months || plan.expiryMonths || 0),
     originalAmount, discountAmount, taxAmount, paidAmount,
