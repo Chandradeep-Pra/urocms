@@ -1,3 +1,4 @@
+import { expiredMembers } from "@/lib/courseExpiry";
 import {
   FREE_AI_VIVA_MINUTES,
   FREE_CHAPTER_PREVIEW_LIMIT,
@@ -171,6 +172,7 @@ async function loadVisibleCourses() {
 
   return sortedDocs.map((doc) => {
     const data = doc.data() ?? {};
+    const expired = expiredMembers(data.memberUsers);
 
     return {
       id: doc.id,
@@ -180,9 +182,9 @@ async function loadVisibleCourses() {
       sortOrder: normalizeSortOrder(data.sortOrder),
       accessTier: normalizeCourseAccessTier(data.accessTier),
       showOnApp: Boolean(data.showOnApp),
-      memberUserIds: normalizeIdList(data.memberUserIds),
+      memberUserIds: normalizeIdList(data.memberUserIds).filter(id => !expired.has(id)),
       memberAccessGrants: Array.isArray(data.memberAccessGrants)
-        ? data.memberAccessGrants.map((grant: any) => ({
+        ? data.memberAccessGrants.filter((g: CourseMemberGrant) => !expired.has(g?.userId)).map((grant: any) => ({
             userId: normalizeString(grant?.userId),
             email: normalizeString(grant?.email).toLowerCase(),
             sectionGrants: Array.isArray(grant?.sectionGrants)

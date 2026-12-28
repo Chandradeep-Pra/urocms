@@ -1,3 +1,4 @@
+import { currentAssignments } from "./directMembership";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 import {
@@ -123,9 +124,7 @@ export async function getAdminUserProfile(userId: string): Promise<AdminUserProf
   }
 
   const userData = userDoc.data() ?? {};
-  const activeCourseIds = Array.isArray(userData.activeCourseIds)
-    ? userData.activeCourseIds.map((value) => String(value).trim()).filter(Boolean)
-    : [];
+  const activeCourseIds = await currentAssignments(userId, userData.activeCourseIds);
 
   const [courseDocs, statsDoc, quizAttemptsSnap, mockAttemptsSnap, vivaAttemptsSnap] =
     await Promise.all([

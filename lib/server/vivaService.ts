@@ -391,6 +391,7 @@ export async function deleteVivaFolder(id: string) {
 }
 
 export async function syncCourseVivaAllowedUsers(params: {
+  courseVersion?: FirebaseFirestore.Timestamp;
   courseId: string;
   previousSections: unknown;
   nextSections: unknown;
@@ -462,9 +463,13 @@ export async function syncCourseVivaAllowedUsers(params: {
   });
 
   await Promise.all(
-    targetVivaIds.map(async (vivaId) => {
+    targetVivaIds.map((vivaId) => getAdminDb().runTransaction(async tx => {
       const docRef = getAdminDb().collection("vivaCases").doc(vivaId);
-      const doc = await docRef.get();
+      if (params.courseVersion) {
+        const course = await tx.get(getAdminDb().collection("courses").doc(params.courseId));
+        if (!course.updateTime?.isEqual(params.courseVersion)) return;
+      }
+      const doc = await tx.get(docRef);
       if (!doc.exists) return;
 
       const data = (doc.data() ?? {}) as Record<string, unknown>;
@@ -479,7 +484,7 @@ export async function syncCourseVivaAllowedUsers(params: {
         delete courseAllowedUserMap[params.courseId];
       }
 
-      await docRef.update({
+      tx.update(docRef, {
         allowedUser: buildAllowedUsersWithCourseMap(
           manualAllowedUsers,
           courseAllowedUserMap
@@ -487,6 +492,6 @@ export async function syncCourseVivaAllowedUsers(params: {
         courseAllowedUserMap,
         updatedAt: FieldValue.serverTimestamp(),
       });
-    })
+    }))
   );
 }

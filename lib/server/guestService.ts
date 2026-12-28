@@ -1,3 +1,4 @@
+import { expiredMembers } from "@/lib/courseExpiry";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { isVisibleUserDoc, normalizeEmail } from "@/lib/server/userIdentity";
 
@@ -32,11 +33,12 @@ function formatCreatedAt(value: unknown) {
 
 function normalizeUser(
   doc: FirebaseFirestore.QueryDocumentSnapshot,
-  courseTitleMap: Record<string, string>
+  courseTitleMap: Record<string, string>,
+  expired: Map<string, Set<string>>
 ): AdminUser {
   const data = doc.data();
   const tier = data.tier;
-  const activeCourseIds = Array.isArray(data.activeCourseIds) ? data.activeCourseIds : [];
+  const activeCourseIds = Array.isArray(data.activeCourseIds) ? data.activeCourseIds.filter((id: string) => !expired.get(id)?.has(doc.id)) : [];
 
   return {
     id: doc.id,
@@ -62,13 +64,14 @@ export async function getGuestUsers(): Promise<AdminUser[]> {
     getAdminDb().collection("courses").get(),
   ]);
 
+  const expired = new Map(courseSnapshot.docs.map(doc => [doc.id, expiredMembers(doc.data().memberUsers)]));
   const courseTitleMap = Object.fromEntries(
     courseSnapshot.docs.map((doc) => [doc.id, String(doc.data().title || doc.id)])
   );
 
   return snapshot.docs
     .filter((doc) => isVisibleUserDoc(doc.data() ?? {}))
-    .map((doc) => normalizeUser(doc, courseTitleMap));
+    .map((doc) => normalizeUser(doc, courseTitleMap, expired));
 }
 
 export async function getAllUsers(): Promise<AdminUser[]> {
@@ -77,13 +80,14 @@ export async function getAllUsers(): Promise<AdminUser[]> {
     getAdminDb().collection("courses").get(),
   ]);
 
+  const expired = new Map(courseSnapshot.docs.map(doc => [doc.id, expiredMembers(doc.data().memberUsers)]));
   const courseTitleMap = Object.fromEntries(
     courseSnapshot.docs.map((doc) => [doc.id, String(doc.data().title || doc.id)])
   );
 
   const normalizedUsers = userSnapshot.docs
     .filter((doc) => isVisibleUserDoc(doc.data() ?? {}))
-    .map((doc) => normalizeUser(doc, courseTitleMap));
+    .map((doc) => normalizeUser(doc, courseTitleMap, expired));
 
   const deduped = new Map<string, AdminUser>();
 

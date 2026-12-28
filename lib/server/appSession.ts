@@ -1,3 +1,4 @@
+import { currentAssignments } from "./directMembership";
 import { applyPayPalAccess } from "./paypalAccess";
 import { applyAppleAccess } from "./applePurchaseLedger";
 import { NextRequest, NextResponse } from "next/server";
@@ -119,7 +120,9 @@ export async function requireAppUser(req: NextRequest, options: { allowUnverifie
       currentSnapshot: userDoc,
       readOnly: true,
     });
-    const user = await applyPayPalAccess(resolved.uid, await applyAppleAccess(resolved.uid, resolved.userData ?? {}));
+    const raw = resolved.userData ?? {};
+    const activeCourseIds = await currentAssignments(resolved.uid, raw.activeCourseIds);
+    const user = await applyPayPalAccess(resolved.uid, await applyAppleAccess(resolved.uid, { ...raw, activeCourseIds }));
 
     return {
       user: {

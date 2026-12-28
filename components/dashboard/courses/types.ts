@@ -1,3 +1,4 @@
+import type { DirectMember } from "@/lib/courseExpiry";
 export type ContentType =
   | "videos"
   | "chapter-quizzes"
@@ -45,8 +46,9 @@ export type Course = {
   sortOrder?: number | null;
   accessTier?: CourseAccessTier;
   showOnApp?: boolean;
+  membershipRevision?: number;
   memberUserIds?: string[];
-  memberUsers?: Array<{ id: string; name?: string; email?: string }>;
+  memberUsers?: DirectMember[];
   memberAccessGrants?: CourseMemberAccessGrant[];
   sections?: CourseSection[];
 };
@@ -58,6 +60,7 @@ export type CatalogItem = {
 };
 
 export type CourseMemberUser = {
+  period?: { startsAt: string | null; endsAt: string | null };
   id: string;
   name: string;
   email: string;

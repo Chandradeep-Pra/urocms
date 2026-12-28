@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   if (response) return response;
 
   try {
-    const users = await loadCourseMembersCatalog();
+    const users = await loadCourseMembersCatalog(req.nextUrl.searchParams.get("courseId") || undefined);
     return NextResponse.json({ users });
   } catch (error) {
     console.error("Course members catalog fetch error:", error);

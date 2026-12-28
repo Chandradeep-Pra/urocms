@@ -7,7 +7,30 @@ import { EmptyState } from "@/components/dashboard/shared/EmptyState";
 import { getCourseIcon } from "./courseConfig";
 import { contentTypeLabels, type CourseSection, type SectionCatalog } from "./types";
 
+function move<T>(items: T[], from: number, to: number) {
+  const copy = items.slice();
+  copy.splice(to, 0, ...copy.splice(from, 1));
+  return copy;
+}
+
+function Order({ title, index, count, disabled, onMove }: {
+  title: string; index: number; count: number; disabled: boolean; onMove: (to: number) => void;
+}) {
+  if (count < 2) return null;
+  return (
+    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+      Order
+      <select className="rounded-lg border bg-white p-2" aria-label={"Order for " + title}
+        disabled={disabled} value={index} onChange={e => onMove(Number(e.target.value))}>
+        {Array.from({ length: count }, (_, i) => <option key={i} value={i}>{i + 1}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function CourseSectionList({
+  saving,
+  onReorder,
   sections,
   catalog,
   expandedSections,
@@ -15,6 +38,8 @@ export function CourseSectionList({
   onToggleContent,
   onDelete,
 }: {
+  saving: boolean;
+  onReorder: (sections: CourseSection[]) => void;
   sections: CourseSection[];
   catalog: SectionCatalog;
   expandedSections: string[];
@@ -24,11 +49,11 @@ export function CourseSectionList({
 }) {
   return (
     <Card className="border-slate-200 shadow-sm">
-      <CardContent className="space-y-4 p-6">
+      <CardContent className="space-y-4 p-4">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Course Sections</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Each section is a top-level block inside this course.
+            Expand a section to manage its content. Order changes save automatically.
           </p>
         </div>
 
@@ -40,10 +65,16 @@ export function CourseSectionList({
           />
         ) : (
           <div className="space-y-3">
-            {sections.map((section) => {
+            {sections.map((section, index) => {
               const Icon = getCourseIcon(section.iconKey);
               const isExpanded = expandedSections.includes(section.id);
-              const items = catalog[section.contentType] || [];
+              const available = catalog[section.contentType] || [];
+              const byId = new Map(available.map(item => [item.id, item]));
+              const attached = new Set(section.linkedContentIds);
+              const items = isExpanded ? [
+                ...section.linkedContentIds.map(id => byId.get(id) ?? { id, title: "Unavailable item", subtitle: id }),
+                ...available.filter(item => !attached.has(item.id)),
+              ] : [];
 
               return (
                 <div
@@ -75,6 +106,8 @@ export function CourseSectionList({
                       />
                     </button>
 
+                    <Order title={section.title} index={index} count={sections.length} disabled={saving}
+                      onMove={to => onReorder(move(sections, index, to))} />
                     <ConfirmDialog
                       title="Delete this section?"
                       description="This removes the section from the course."
@@ -103,13 +136,13 @@ export function CourseSectionList({
                           No content available for this type yet.
                         </p>
                       ) : (
-                        items.map((item) => {
-                          const checked = section.linkedContentIds.includes(item.id);
+                        items.map((item, position) => {
+                          const checked = attached.has(item.id);
 
                           return (
+                            <div className="flex items-center gap-3" key={item.id}>
                             <label
-                              key={`${section.id}-${item.id}`}
-                              className={`flex cursor-pointer items-start gap-3 rounded-2xl border px-3 py-3 transition ${
+                              className={`flex flex-1 cursor-pointer items-start gap-3 rounded-2xl border px-3 py-3 transition ${
                                 checked
                                   ? "border-cyan-600 bg-cyan-50"
                                   : "border-slate-200 bg-slate-50 hover:border-slate-300"
@@ -117,6 +150,7 @@ export function CourseSectionList({
                             >
                               <input
                                 type="checkbox"
+                                disabled={saving}
                                 checked={checked}
                                 onChange={() => onToggleContent(section.id, item.id)}
                                 className="mt-1 h-4 w-4"
@@ -128,6 +162,12 @@ export function CourseSectionList({
                                 ) : null}
                               </div>
                             </label>
+                            {checked && <Order title={item.title} index={position}
+                              count={section.linkedContentIds.length} disabled={saving}
+                              onMove={to => onReorder(sections.map(s => s.id === section.id
+                                ? { ...s, linkedContentIds: move(s.linkedContentIds, position, to) }
+                                : s))} />}
+                            </div>
                           );
                         })
                       )}

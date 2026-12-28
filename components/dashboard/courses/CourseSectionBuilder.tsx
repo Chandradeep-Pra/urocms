@@ -38,11 +38,11 @@ export function CourseSectionBuilder({
 
   return (
     <Card className="border-slate-200 shadow-sm">
-      <CardContent className="space-y-5 p-6">
+      <CardContent className="space-y-5 p-4">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Add Section</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Pick the section type, then attach the live content buckets already created in the CMS.
+            Choose a content type and select the items for this section.
           </p>
         </div>
 

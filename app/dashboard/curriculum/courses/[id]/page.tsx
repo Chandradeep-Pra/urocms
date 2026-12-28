@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ArrowLeft, CalendarDays, Layers, Users } from "lucide-react";
 import { toast } from "sonner";
 import { CourseAccessTierSwitch } from "@/components/dashboard/courses/CourseAccessTierSwitch";
 import { CourseMemberAccessGrantManager } from "@/components/dashboard/courses/CourseMemberAccessGrantManager";
+import { LiveSchedule } from "@/components/dashboard/courses/LiveSchedule";
 import { CourseMemberPicker } from "@/components/dashboard/courses/CourseMemberPicker";
 import { CourseSectionBuilder } from "@/components/dashboard/courses/CourseSectionBuilder";
 import { CourseSectionList } from "@/components/dashboard/courses/CourseSectionList";
@@ -112,7 +114,7 @@ export default function CourseDetailPage() {
 
   const fetchMemberCatalog = async () => {
     try {
-      const res = await adminFetch("/api/courses/members-catalog");
+      const res = await adminFetch("/api/courses/members-catalog?courseId=" + encodeURIComponent(courseId));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to fetch members");
       setMemberCatalog(data.users || []);
@@ -129,19 +131,34 @@ export default function CourseDetailPage() {
     }
   }, [courseId]);
 
-  const persistCourse = async (nextCourse: Course) => {
+  const persistCourse = async (
+    nextCourse: Course,
+    notice?: { pending: string; success: string; failure: string },
+    expiryChange?: { userId: string; date: string | null; start?: string }
+  ) => {
+    const id = notice ? toast.loading(notice.pending) : undefined;
     try {
       setSaving(true);
       const res = await adminFetch(`/api/courses/${courseId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(nextCourse),
+        body: JSON.stringify({ ...nextCourse, expiryChange }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update course");
-      setCourse(nextCourse);
+      setCourse({ ...nextCourse, membershipRevision: data.membershipRevision, memberUsers: data.memberUsers ?? nextCourse.memberUsers });
       const report = data.assignmentEmailReport;
-      if (report?.sent > 0 && report?.failed > 0) {
+      if (notice) {
+        const message = notice.success;
+        if (report?.failed || report?.skipped) {
+          toast.warning(message, {
+            id,
+            description: report.failed ? "The assignment email failed to send." : "No email address was available.",
+          });
+        } else {
+          toast.success(message, { id, description: report?.sent ? "Assignment email sent." : undefined });
+        }
+      } else if (report?.sent > 0 && report?.failed > 0) {
         toast.warning(`Course updated. Sent ${report.sent} assignment email(s), ${report.failed} failed.`);
       } else if (report?.sent > 0) {
         toast.success(`Course updated. Sent ${report.sent} assignment email(s).`);
@@ -152,8 +169,14 @@ export default function CourseDetailPage() {
       } else {
         toast.success("Course updated");
       }
+      return true;
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to update course");
+      const reason = error instanceof Error ? error.message : "Failed to update course";
+      if (notice) {
+        toast.error(notice.failure, { id, description: reason });
+      } else {
+        toast.error(reason);
+      }
     } finally {
       setSaving(false);
     }
@@ -228,10 +251,13 @@ export default function CourseDetailPage() {
     });
   };
 
-  const toggleCourseMember = async (userId: string) => {
-    if (!course) return;
+  const toggleCourseMember = async (userId: string, date?: string) => {
+    if (!course || saving) return;
 
-    const nextMemberUserIds = (course.memberUserIds || []).includes(userId)
+    const user = memberCatalog.find(item => item.id === userId)
+      ?? course.memberUsers?.find(item => item.id === userId);
+    const removing = (course.memberUserIds || []).includes(userId);
+    const nextMemberUserIds = removing
       ? (course.memberUserIds || []).filter((id) => id !== userId)
       : [...(course.memberUserIds || []), userId];
 
@@ -243,11 +269,40 @@ export default function CourseDetailPage() {
         email: user.email,
       }));
 
-    await persistCourse({
+    const name = user?.name?.trim() || user?.email || "member";
+    const saved = await persistCourse({
       ...course,
       memberUserIds: nextMemberUserIds,
+      memberAccessGrants: (course.memberAccessGrants || []).filter(
+        (grant) => grant.userId !== userId || nextMemberUserIds.includes(userId)
+      ),
       memberUsers: nextMemberUsers,
-    });
+    }, {
+      pending: removing ? "Removing " + name + "..." : "Adding " + name + "...",
+      success: removing ? "Direct access removed for " + name : name + " added to the course",
+      failure: (removing ? "Could not remove " : "Could not add ") + name,
+    }, !removing && date ? { userId, date } : undefined);
+    if (saved) setMemberSearch("");
+  };
+
+  const saveExpiry = async (userId: string, date: string | null, start?: string) => {
+    if (!course || saving) return false;
+    const name = course.memberUsers?.find(m => m.id === userId)?.name || "member";
+    return !!(await persistCourse(course, {
+      pending: "Saving expiry for " + name + "...",
+      success: "Membership dates saved for " + name,
+      failure: "Could not update expiry for " + name,
+    }, { userId, date, start }));
+  };
+
+  const grantNotice = (userId: string, action: string, done: string) => {
+    const user = memberCatalog.find(item => item.id === userId);
+    const name = user?.name || user?.email || "member";
+    return {
+      pending: action + " for " + name + "...",
+      success: done + " for " + name,
+      failure: "Could not update grants for " + name,
+    };
   };
 
   const addGrantUser = async (userId: string) => {
@@ -274,7 +329,7 @@ export default function CourseDetailPage() {
           sectionGrants: [],
         },
       ],
-    });
+    }, grantNotice(userId, "Setting up section grants", "Section grants ready"));
   };
 
   const removeGrantUser = async (userId: string) => {
@@ -285,7 +340,7 @@ export default function CourseDetailPage() {
       memberAccessGrants: (course.memberAccessGrants || []).filter(
         (grant) => grant.userId !== userId
       ),
-    });
+    }, grantNotice(userId, "Restoring full access", "Full access restored"));
   };
 
   const setGrantSectionMode = async (
@@ -333,7 +388,7 @@ export default function CourseDetailPage() {
     await persistCourse({
       ...course,
       memberAccessGrants: nextGrants,
-    });
+    }, grantNotice(userId, "Updating section access", "Section access updated"));
   };
 
   const toggleGrantSectionContent = async (
@@ -378,7 +433,7 @@ export default function CourseDetailPage() {
     await persistCourse({
       ...course,
       memberAccessGrants: nextGrants,
-    });
+    }, grantNotice(userId, "Saving content access", "Content access saved"));
   };
 
   const setGrantVivaMinutes = async (
@@ -420,7 +475,7 @@ export default function CourseDetailPage() {
     await persistCourse({
       ...course,
       memberAccessGrants: nextGrants,
-    });
+    }, grantNotice(userId, "Adding AI Viva minutes", "AI Viva minutes added"));
   };
 
   const toggleSectionExpanded = (sectionId: string) => {
@@ -431,8 +486,8 @@ export default function CourseDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 p-8">
-        <div className="mx-auto max-w-6xl">
+      <div className="min-w-0 w-full">
+        <div className="w-full min-w-0">
           <Card className="border-slate-200 shadow-sm">
             <CardContent className="p-6 text-sm text-slate-500">Loading course...</CardContent>
           </Card>
@@ -443,8 +498,8 @@ export default function CourseDetailPage() {
 
   if (!course) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 p-8">
-        <div className="mx-auto max-w-6xl">
+      <div className="min-w-0 w-full">
+        <div className="w-full min-w-0">
           <Card className="border-slate-200 shadow-sm">
             <CardContent className="p-10 text-center">
               <EmptyState
@@ -463,8 +518,8 @@ export default function CourseDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 p-8">
-      <div className="mx-auto max-w-6xl space-y-6">
+    <div className="min-w-0 w-full">
+      <div className="w-full min-w-0 space-y-4">
         <div className="flex flex-col gap-4">
           <Button asChild variant="outline" className="w-fit border-slate-200">
             <Link href="/dashboard/curriculum/courses">
@@ -473,9 +528,9 @@ export default function CourseDetailPage() {
             </Link>
           </Button>
 
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-              <div>
+          <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+              <div className="min-w-0 flex-1 basis-72">
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-cyan-600">
                   Course Builder
                 </p>
@@ -521,53 +576,82 @@ export default function CourseDetailPage() {
           </div>
         </div>
 
-        <CourseMemberPicker
-          course={course}
-          memberCatalog={memberCatalog}
-          memberSearch={memberSearch}
-          onSearchChange={setMemberSearch}
-          onToggleMember={toggleCourseMember}
-        />
+        <Tabs defaultValue="schedule" className="gap-5">
+          <TabsList aria-label="Course management" className="h-auto max-w-full flex-wrap gap-2 rounded-full bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto">
+            {[
+              { value: "schedule", label: "Live Class Schedule", icon: CalendarDays },
+              { value: "members", label: "Course Members", icon: Users, count: new Set([...(course.memberUserIds || []), ...memberCatalog.filter(user => user.period).map(user => user.id)]).size },
+              { value: "sections", label: "Manage Sections", icon: Layers, count: sectionCount },
+            ].map(({ value, label, icon: Icon, count }) => (
+              <TabsTrigger key={value} value={value}
+                className="group/pill h-11 flex-none gap-2 rounded-full border-slate-200 bg-white px-5 font-semibold text-slate-600 hover:border-teal-300 hover:text-teal-800 data-[state=active]:border-teal-700 data-[state=active]:bg-teal-700 data-[state=active]:text-white">
+                <Icon />{label}
+                {count !== undefined && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums group-data-[state=active]/pill:bg-white/20">{count}</span>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="schedule" forceMount className="data-[state=inactive]:hidden">
+            <LiveSchedule key={course.id} id={course.id} title={course.title} />
+          </TabsContent>
+          <TabsContent value="members" forceMount className="data-[state=inactive]:hidden">
+            <fieldset disabled={saving} className="min-w-0 space-y-5">
+              <CourseMemberPicker
+                saving={saving}
+                course={course}
+                memberCatalog={memberCatalog}
+                memberSearch={memberSearch}
+                onSearchChange={setMemberSearch}
+                onToggleMember={toggleCourseMember}
+                onSaveExpiry={saveExpiry}
+              />
 
-        <CourseMemberAccessGrantManager
-          course={course}
-          memberCatalog={memberCatalog}
-          catalog={catalog}
-          search={grantSearch}
-          onSearchChange={setGrantSearch}
-          onAddGrantUser={addGrantUser}
-          onRemoveGrantUser={removeGrantUser}
-          onSetSectionMode={setGrantSectionMode}
-          onToggleSectionContent={toggleGrantSectionContent}
-          onSetVivaMinutes={setGrantVivaMinutes}
-        />
+              <CourseMemberAccessGrantManager
+                course={course}
+                memberCatalog={memberCatalog}
+                catalog={catalog}
+                search={grantSearch}
+                onSearchChange={setGrantSearch}
+                onAddGrantUser={addGrantUser}
+                onRemoveGrantUser={removeGrantUser}
+                onSetSectionMode={setGrantSectionMode}
+                onToggleSectionContent={toggleGrantSectionContent}
+                onSetVivaMinutes={setGrantVivaMinutes}
+              />
+            </fieldset>
+          </TabsContent>
+          <TabsContent value="sections">
+            <div className="grid items-start gap-4 xl:grid-cols-[minmax(320px,0.75fr)_minmax(0,1.25fr)]">
+              <CourseSectionBuilder
+                section={newSection}
+                catalog={catalog}
+                saving={saving}
+                onChange={setNewSection}
+                onToggleContent={(contentId) =>
+                  setNewSection((prev) => ({
+                    ...prev,
+                    linkedContentIds: prev.linkedContentIds.includes(contentId)
+                      ? prev.linkedContentIds.filter((id) => id !== contentId)
+                      : [...prev.linkedContentIds, contentId],
+                  }))
+                }
+                onAdd={addSection}
+              />
 
-        <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-          <CourseSectionBuilder
-            section={newSection}
-            catalog={catalog}
-            saving={saving}
-            onChange={setNewSection}
-            onToggleContent={(contentId) =>
-              setNewSection((prev) => ({
-                ...prev,
-                linkedContentIds: prev.linkedContentIds.includes(contentId)
-                  ? prev.linkedContentIds.filter((id) => id !== contentId)
-                  : [...prev.linkedContentIds, contentId],
-              }))
-            }
-            onAdd={addSection}
-          />
-
-          <CourseSectionList
-            sections={course.sections || []}
-            catalog={catalog}
-            expandedSections={expandedSections}
-            onToggleExpanded={toggleSectionExpanded}
-            onToggleContent={updateSectionContent}
-            onDelete={deleteSection}
-          />
-        </div>
+              <CourseSectionList
+                saving={saving}
+                onReorder={(sections) => persistCourse({ ...course, sections })}
+                sections={course.sections || []}
+                catalog={catalog}
+                expandedSections={expandedSections}
+                onToggleExpanded={toggleSectionExpanded}
+                onToggleContent={updateSectionContent}
+                onDelete={deleteSection}
+              />
+            </div>
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );

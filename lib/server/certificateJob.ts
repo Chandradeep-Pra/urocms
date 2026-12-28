@@ -1,3 +1,4 @@
+import { reconcileExpiredMemberships } from "./courseService";
 import { notifyAdmin } from "@/lib/server/adminActivity";
 import { randomUUID } from "node:crypto";
 import { FieldPath } from "firebase-admin/firestore";
@@ -22,6 +23,11 @@ export async function runCertificateJob() {
   let complete = false;
   const deadline = Date.now() + 180_000;
   try {
+    try {
+      await reconcileExpiredMemberships();
+    } catch {
+      console.error("Direct course access reconciliation failed. Will retry on the next run.");
+    }
     while (processed < 250 && Date.now() < deadline) {
       let query = db.collection("users").orderBy(FieldPath.documentId()).limit(25);
       if (cursor) query = query.startAfter(cursor);

@@ -1,3 +1,4 @@
+import { MembershipError } from "@/lib/courseExpiry";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/server/adminAccess";
 import {
@@ -51,6 +52,7 @@ export async function PATCH(
       return NextResponse.json({ error: error.message }, { status: 404 });
     }
 
+    if (error instanceof MembershipError) return NextResponse.json({error: error.message}, {status: 400});
     console.error("Course update error:", error);
     return NextResponse.json({ error: "Failed to update course" }, { status: 500 });
   }

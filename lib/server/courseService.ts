@@ -1,3 +1,4 @@
+import { directPeriod, historicStart, expiredMembers, MembershipError, type DirectMember } from "@/lib/courseExpiry";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import type { AppUserSession } from "@/lib/server/appSession";
@@ -129,6 +130,7 @@ export function shapeCourseDoc(
     accessTier: normalizeCourseAccessTier(data.accessTier),
     showOnApp: Boolean(data.showOnApp),
     memberUserIds: Array.isArray(data.memberUserIds) ? data.memberUserIds : [],
+    membershipRevision: Number(data.membershipRevision || 0),
     memberUsers: Array.isArray(data.memberUsers) ? data.memberUsers : [],
     memberAccessGrants: normalizeCourseMemberAccessGrants(data.memberAccessGrants),
     sections: Array.isArray(data.sections) ? data.sections : [],
@@ -153,6 +155,8 @@ export function parseUpdateCourseInput(body: any) {
     accessTier: normalizeCourseAccessTier(body?.accessTier),
     showOnApp: Boolean(body?.showOnApp),
     sections: Array.isArray(body?.sections) ? body.sections : [],
+    membershipRevision: body?.membershipRevision as number | undefined,
+    expiryChange: body?.expiryChange as { userId: string; date: string | null; start?: string } | undefined,
     memberUserIds: Array.isArray(body?.memberUserIds) ? body.memberUserIds : [],
     memberAccessGrants: normalizeCourseMemberAccessGrants(body?.memberAccessGrants),
   };
@@ -295,7 +299,33 @@ export async function updateCourse(
     previousData.memberAccessGrants
   );
   const previousSections = Array.isArray(previousData.sections) ? previousData.sections : [];
-  const memberUsers = await resolveCourseMemberUsers(input.memberUserIds);
+  const membershipRevision = Number(previousData.membershipRevision || 0);
+  if (input.membershipRevision !== undefined && input.membershipRevision !== membershipRevision) {
+    throw new MembershipError("Course changed in another tab. Reload before saving.");
+  }
+  const previousMembers: DirectMember[] = previousData.memberUsers || [];
+  const prior = new Map(previousMembers.map(member => [member.id, member]));
+  const change = input.expiryChange;
+  if (change !== undefined && (!change || typeof change.userId !== "string" ||
+      !input.memberUserIds.includes(change.userId) ||
+      (change.date !== null && (typeof change.date !== "string" || !change.date)))) {
+    throw new MembershipError("Invalid direct membership or expiry.");
+  }
+  const now = new Date();
+  const memberUsers = (await resolveCourseMemberUsers(input.memberUserIds)).map(member => ({
+    ...member,
+    ...directPeriod(prior.get(member.id), change?.userId === member.id ? change.date : undefined,
+      previousMemberUserIds.includes(member.id), now),
+  }));
+  if (change && !memberUsers.some(m => m.id === change.userId)) throw new MembershipError("Member not found.");
+  if (change?.start !== undefined) {
+    const member = memberUsers.find(m => m.id === change.userId);
+    if (!member || member.startsAt || typeof change.start !== "string") {
+      throw new MembershipError("Only missing direct start dates can be filled in.");
+    }
+    member.startsAt = historicStart(change.start, now);
+  }
+  const expired = expiredMembers(memberUsers, now.getTime());
   const grantUserIds = Array.from(
     new Set(input.memberAccessGrants.map((grant) => grant.userId))
   );
@@ -336,7 +366,9 @@ export async function updateCourse(
     ])
   );
 
-  await getAdminDb().collection("courses").doc(id).update({
+  const db = getAdminDb();
+  const batch = db.batch();
+  batch.update(previousDoc.ref, {
     title: input.title,
     description: input.description,
     slug: createCourseSlug(input.title),
@@ -346,40 +378,31 @@ export async function updateCourse(
     memberUserIds: input.memberUserIds,
     memberUsers,
     memberAccessGrants,
+    membershipRevision: membershipRevision + 1,
+    nextDirectExpiry: nextExpiry(memberUsers, now.toISOString(), previousData.nextDirectExpiry),
     sections: input.sections,
     updatedAt: FieldValue.serverTimestamp(),
+  }, { lastUpdateTime: previousDoc.updateTime! });
+
+  const addedUserIds = nextAccessibleUserIds.filter(userId => !previousAccessibleUserIds.includes(userId));
+  const removedUserIds = previousAccessibleUserIds.filter(userId => !nextAccessibleUserIds.includes(userId));
+  const refresh = new Set([...addedUserIds, ...removedUserIds]);
+  if (change) refresh.add(change.userId);
+  for (const userId of refresh) {
+    batch.set(db.collection("users").doc(userId), {
+      activeCourseIds: removedUserIds.includes(userId) ? FieldValue.arrayRemove(id) : FieldValue.arrayUnion(id),
+      updatedAt: now.toISOString(),
+    }, { merge: true });
+  }
+  const [written] = await batch.commit();
+  await syncCourseVivaAllowedUsers({
+    courseVersion: written.writeTime,
+    courseId: id,
+    previousSections,
+    nextSections: input.sections,
+    fullMemberUsers: memberUsers.filter(m => !expired.has(m.id)),
+    memberAccessGrants: memberAccessGrants.filter(g => !expired.has(g.userId)),
   });
-
-  const addedUserIds = nextAccessibleUserIds.filter((userId) => !previousAccessibleUserIds.includes(userId));
-  const removedUserIds = previousAccessibleUserIds.filter((userId: string) => !nextAccessibleUserIds.includes(userId));
-
-  await Promise.all([
-    ...addedUserIds.map((userId) =>
-      getAdminDb().collection("users").doc(userId).set(
-        {
-          activeCourseIds: FieldValue.arrayUnion(id),
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      )
-    ),
-    ...removedUserIds.map((userId: string) =>
-      getAdminDb().collection("users").doc(userId).set(
-        {
-          activeCourseIds: FieldValue.arrayRemove(id),
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      )
-    ),
-    syncCourseVivaAllowedUsers({
-      courseId: id,
-      previousSections,
-      nextSections: input.sections,
-      fullMemberUsers: memberUsers,
-      memberAccessGrants,
-    }),
-  ]);
 
   const assignmentEmailReport = await notifyCourseAssignedUsers({
     userIds: addedUserIds,
@@ -387,7 +410,42 @@ export async function updateCourse(
     courseName: input.title,
   });
 
-  return { assignmentEmailReport };
+  return { assignmentEmailReport, memberUsers, membershipRevision: membershipRevision + 1 };
+}
+
+function nextExpiry(members: DirectMember[], now: string, pending?: string) {
+  // Keep a due cleanup queued if an admin saves before the scheduled run.
+  return members.map(m => m.endsAt)
+    .filter((end): end is string => !!end && (end > now || (!!pending && end >= pending)))
+    .sort()[0] ?? FieldValue.delete();
+}
+
+// The job only reconciles cached access. Request-time checks enforce the actual cutoff.
+export async function reconcileExpiredMemberships() {
+  const db = getAdminDb();
+  const now = new Date();
+  const due = await db.collection("courses").where("nextDirectExpiry", "<=", now.toISOString()).limit(20).get();
+  for (const doc of due.docs) {
+    const data = doc.data();
+    const members: DirectMember[] = data.memberUsers || [];
+    const expired = expiredMembers(members, now.getTime());
+    const grants = normalizeCourseMemberAccessGrants(data.memberAccessGrants);
+    await syncCourseVivaAllowedUsers({
+      courseVersion: doc.updateTime,
+      courseId: doc.id, previousSections: data.sections, nextSections: data.sections,
+      fullMemberUsers: members.filter(m => !expired.has(m.id)),
+      memberAccessGrants: grants.filter(g => !expired.has(g.userId)),
+    });
+    const batch = db.batch();
+    batch.update(doc.ref, { nextDirectExpiry: nextExpiry(members, now.toISOString()) },
+      { lastUpdateTime: doc.updateTime });
+    for (const member of members) {
+      if (expired.has(member.id) && member.endsAt && member.endsAt >= data.nextDirectExpiry) {
+        batch.update(db.collection("users").doc(member.id), { activeCourseIds: FieldValue.arrayRemove(doc.id) });
+      }
+    }
+    await batch.commit();
+  }
 }
 
 export async function deleteCourse(id: string) {
@@ -418,7 +476,8 @@ export async function deleteCourse(id: string) {
       fullMemberUsers: memberUsers,
       memberAccessGrants: [],
     }),
-    getAdminDb().collection("courses").doc(id).delete(),
+    getAdminDb().batch().delete(getAdminDb().collection("courses").doc(id))
+      .delete(getAdminDb().collection("courseSchedules").doc(id)).commit(),
   ]);
 }
 
@@ -513,15 +572,20 @@ export async function loadCourseContentCatalog() {
   };
 }
 
-export async function loadCourseMembersCatalog() {
-  const snapshot = await getAdminDb().collection("users").orderBy("createdAt", "desc").get();
+export async function loadCourseMembersCatalog(courseId?: string) {
+  const users = getAdminDb().collection("users");
+  const snapshot = await (courseId ? users : users.orderBy("createdAt", "desc")).get();
 
+  const periods = courseId
+    ? await (await import("./courseEnrollment")).activePeriods(courseId, snapshot.docs)
+    : null;
   const visibleUsers = snapshot.docs
     .filter((doc) => isVisibleUserDoc(doc.data() ?? {}))
     .map((doc) => {
       const data = doc.data() ?? {};
       return {
         id: doc.id,
+        period: periods?.get(doc.id),
         name: String(data.name || "").trim(),
         email: String(data.email || "").trim(),
         tier: data.tier === "paid" ? "paid" : data.tier === "free" ? "free" : "guest",
@@ -539,6 +603,11 @@ export async function loadCourseMembersCatalog() {
       return;
     }
 
+    if (existing.period && !user.period) return;
+    if (!existing.period && user.period) {
+      deduped.set(key, user);
+      return;
+    }
     if (existing.tier !== "paid" && user.tier === "paid") {
       deduped.set(key, user);
       return;

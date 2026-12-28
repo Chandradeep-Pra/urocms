@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { expiredMembers } from "@/lib/courseExpiry";
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -39,6 +40,18 @@ function getGrantForSection(
   return grant.sectionGrants.find((sectionGrant) => sectionGrant.sectionId === sectionId) ?? null;
 }
 
+function grantSummary(sections: CourseMemberAccessGrant["sectionGrants"]) {
+  const full = sections.filter(section => section.accessMode === "full").length;
+  const partial = sections.length - full;
+  const minutes = sections.reduce((sum, section) => sum + (section.vivaMinutes || 0), 0);
+  if (!sections.length) return ["No sections assigned"];
+  return [
+    full ? full + " full" : "",
+    partial ? partial + " partial" : "",
+    minutes ? minutes + " AI Viva min" : "",
+  ].filter(Boolean);
+}
+
 export function CourseMemberAccessGrantManager({
   course,
   memberCatalog,
@@ -69,14 +82,15 @@ export function CourseMemberAccessGrantManager({
   const [vivaMinuteDrafts, setVivaMinuteDrafts] = useState<Record<string, string>>({});
   const filteredMembers = memberCatalog.filter((user) => {
     const query = search.trim().toLowerCase();
-    if (!query) return true;
+    if (!query) return false;
     return (
       (user.name || "").toLowerCase().includes(query) ||
       (user.email || "").toLowerCase().includes(query)
     );
   });
 
-  const courseMemberIds = new Set(course.memberUserIds || []);
+  const expired = expiredMembers(course.memberUsers);
+  const courseMemberIds = new Set((course.memberUserIds || []).filter(id => !expired.has(id)));
   const grantUserIds = new Set((course.memberAccessGrants || []).map((grant) => grant.userId));
   const availableMembers = filteredMembers.filter(
     (user) => courseMemberIds.has(user.id) && !grantUserIds.has(user.id)
@@ -96,90 +110,92 @@ export function CourseMemberAccessGrantManager({
 
   return (
     <Card className="border-slate-200 shadow-sm">
-      <CardContent className="space-y-6 p-6">
+      <CardContent className="space-y-6 p-4">
         <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
           <div>
             <h2 className="text-xl font-semibold text-slate-900">Section Access Grants</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Grant full or partial access to individual sections, and assign AI viva minute credit
-              when a section contains viva cases.
+              Search direct members to limit access by section or assign AI Viva minutes.
+              Adding a grant replaces full course access until the grant is removed.
             </p>
           </div>
           <div className="w-full md:max-w-sm">
-            <Label className="mb-2 block">Search users</Label>
+            <Label className="mb-2 block">Find a course member</Label>
             <Input
               value={search}
               onChange={(event) => onSearchChange(event.target.value)}
-              placeholder="Search by name or email"
+              aria-label="Find a direct member for section grants" type="search" placeholder="Search enrolled names or emails"
             />
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        {search.trim() && <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
             Add learner to section grants
           </p>
           {availableMembers.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">
-              No checked course members are waiting to be added to section grants.
+              No matching direct members without grants.
             </p>
           ) : (
             <div className="mt-3 flex flex-wrap gap-2">
-              {availableMembers.map((user) => (
+              {availableMembers.slice(0, 10).map((user) => (
                 <Button
                   key={user.id}
                   type="button"
                   variant="outline"
                   className="border-slate-200 bg-white"
-                  onClick={() => onAddGrantUser(user.id)}
+                  onClick={() => { onAddGrantUser(user.id); onSearchChange(""); }}
                 >
-                  {user.name?.trim() || user.email || user.id}
+                  + Add {user.name?.trim() || user.id} ({user.email})
                 </Button>
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
         {visibleGrants.length === 0 ? (
           <p className="text-sm text-slate-500">
-            No checked course members have section-level grants configured yet.
+            No section grants yet.
           </p>
         ) : (
           <div className="space-y-4">
             {visibleGrants.map((grant) => (
-              <div
+              <details
                 key={grant.userId}
-                className="rounded-3xl border border-slate-200 bg-slate-50 p-4"
+                className="group/grant rounded-2xl border border-slate-200 bg-white open:bg-slate-50"
               >
-                <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 md:flex-row md:items-start md:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-base font-semibold text-slate-900">
-                        {grant.name?.trim() || grant.email || grant.userId}
-                      </p>
-                      <Badge
-                        variant="outline"
-                        className="border-cyan-200 bg-cyan-50 text-cyan-700"
-                      >
-                        {(grant.sectionGrants || []).length} section grant(s)
+                <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-teal-600 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold text-slate-900">
+                      {grant.name?.trim() || grant.email || grant.userId}
+                    </span>
+                    {grant.name?.trim() && grant.email && (
+                      <span className="block truncate text-sm text-slate-500">{grant.email}</span>
+                    )}
+                  </span>
+                  <span className="flex flex-wrap justify-end gap-2">
+                    {grantSummary(grant.sectionGrants).map(label => (
+                      <Badge key={label} variant="outline" className="rounded-full border-teal-100 bg-teal-50 text-teal-800">
+                        {label}
                       </Badge>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {grant.email || "No email found for this learner yet."}
-                    </p>
-                  </div>
+                    ))}
+                  </span>
+                  <ChevronDown className="size-4 shrink-0 text-slate-500 transition-transform group-open/grant:rotate-180" />
+                </summary>
+                <div className="flex justify-end border-t border-slate-200 px-4 pt-4">
                   <Button
                     type="button"
                     variant="outline"
                     className="border-rose-200 text-rose-600 hover:bg-rose-50"
                     onClick={() => onRemoveGrantUser(grant.userId)}
                   >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Remove
+                    <RotateCcw className="mr-2 h-4 w-4" />
+                    Restore full access
                   </Button>
                 </div>
 
-                <div className="mt-4 space-y-4">
+                <div className="space-y-4 p-4">
                   {(course.sections || []).length === 0 ? (
                     <p className="text-sm text-slate-500">
                       Add course sections first, then assign this learner inside the relevant
@@ -354,7 +370,7 @@ export function CourseMemberAccessGrantManager({
                     })
                   )}
                 </div>
-              </div>
+              </details>
             ))}
           </div>
         )}

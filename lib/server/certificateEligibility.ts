@@ -1,3 +1,4 @@
+import type { DirectMember } from "@/lib/courseExpiry";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   paymentDate,
@@ -82,13 +83,17 @@ async function enrollmentPeriods(uid: string) {
     for (const id of ids(plan.data()?.accessScopes?.courseIds))
       record(id, user.planActivatedAt, user.planExpiresAt);
   }
-  // Directly assigned full-course members can also finish all videos. Their
-  // assignment has no expiry, so never infer an expiry from profile creation.
   const assigned = await db.collection("courses").where("memberUserIds", "array-contains", uid).get();
   for (const course of assigned.docs) {
-    if (!periods.has(course.id)) {
-      const startsAt = paymentDate(course.get("createdAt")) || paymentDate(user?.createdAt);
-      if (startsAt) periods.set(course.id, {startsAt: startsAt.toISOString(), endsAt: null});
+    const member = (course.get("memberUsers") || []).find((m: DirectMember) => m?.id === uid);
+    // Preserve eligibility when an expired assignment is renewed before the job runs.
+    const direct = member?.completedPeriod ?? member;
+    const start = paymentDate(direct?.startsAt) || paymentDate(course.get("createdAt")) || paymentDate(user?.createdAt);
+    const end = paymentDate(direct?.endsAt);
+    if (!start) continue;
+    const paid = periods.get(course.id);
+    if (!paid || (end && end.getTime() <= Date.now() && (!paid.endsAt || Date.parse(paid.endsAt) > Date.now()))) {
+      periods.set(course.id, { startsAt: start.toISOString(), endsAt: end?.toISOString() ?? null });
     }
   }
   return periods;
