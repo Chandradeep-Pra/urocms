@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { assessmentCategory } from "@/lib/assessmentCategory";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 import { requireAppUser } from "@/lib/server/appSession";
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       return {
         id: doc.id,
         title: data.title ?? "",
+        category: assessmentCategory({ ...data, type: quizType }),
         description: data.description ?? "",
         type: quizType,
         durationMinutes: data.durationMinutes ?? 60,

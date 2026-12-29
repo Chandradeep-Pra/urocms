@@ -92,7 +92,7 @@ export function CourseCard({
               )}
               <div className="mt-2 flex flex-wrap gap-2">
                 <CourseAccessBadge accessTier={course.accessTier} />
-                <CourseVisibilityBadge showOnApp={course.showOnApp} />
+                <CourseVisibilityBadge showOnApp={course.showOnApp} enrolledOnly={course.enrolledOnly} />
               </div>
               <p className="mt-2 line-clamp-3 text-sm leading-6 text-slate-500">
                 {course.description || "No description added yet."}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Edit, Trash2, Clock, FileText } from "lucide-react";
+import { Edit, Clock, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -17,13 +17,16 @@ import {
 import { toast } from "sonner";
 import ExportTestPdf from "@/components/dashboard/ExportTestPdf";
 import QuizBuilderPage from "@/components/dashboard/QuizBuilder";
+import { AssessmentMenu } from "@/components/dashboard/AssessmentMenu";
 import { adminFetch } from "@/lib/client/adminApi";
+import { useAssessmentGroups } from "@/components/dashboard/AssessmentPills";
 
 interface Quiz {
   id: string;
   title: string;
   description?: string;
   type?: string;
+  category?: string;
   durationMinutes: number;
   bankIds: string[];
   questionIds?: string[];
@@ -38,6 +41,7 @@ type FirestoreTimestamp = {
 
 const MockTestsPage = () => {
   const [tests, setTests] = useState<Quiz[]>([]);
+  const { visible, pills } = useAssessmentGroups(tests);
   const [loading, setLoading] = useState(true);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [editingQuiz, setEditingQuiz] = useState<Quiz | null>(null);
@@ -167,21 +171,18 @@ const MockTestsPage = () => {
         />
       </div>
 
-      {/* HEADER */}
-      <div className="flex items-center justify-between">
-        <p className="text-muted-foreground">
-          {tests.length} quizzes
-        </p>
-      </div>
+      {pills}
 
       {/* LIST */}
       {loading ? (
         <p className="text-sm text-muted-foreground">
           Loading quizzes...
         </p>
+      ) : !visible.length ? (
+        <p role="status" className="py-8 text-center text-sm text-muted-foreground">No tests in this group.</p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {tests.map((test) => (
+          {visible.map((test) => (
             <Card
               key={test.id}
               className="shadow-sm hover:shadow-md transition-shadow"
@@ -210,7 +211,7 @@ const MockTestsPage = () => {
                     </p>
                   </div>
 
-                  <div className="flex gap-1">
+                  <div className="flex shrink-0 gap-1">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -222,14 +223,14 @@ const MockTestsPage = () => {
                       <Edit className="h-4 w-4" />
                     </Button>
 
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                      onClick={() => setDeleteId(test.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <AssessmentMenu
+                      item={test}
+                      source="quizzes"
+                      onDelete={() => setDeleteId(test.id)}
+                      onMoved={category => setTests(prev => prev.map(row =>
+                        row.id === test.id ? { ...row, category } : row
+                      ))}
+                    />
                   </div>
                 </div>
                 <div className="mt-4"><ExportTestPdf id={test.id}/></div>

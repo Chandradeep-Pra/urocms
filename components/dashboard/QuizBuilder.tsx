@@ -4,13 +4,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { CategorySelect } from "./AssessmentPills";
+import { assessmentCategory, type AssessmentCategory } from "@/lib/assessmentCategory";
 import ExportTestPdf from "./ExportTestPdf";
 import DescriptionBulletsEditor from "@/components/dashboard/DescriptionBulletsEditor";
 import { toast } from "sonner";
@@ -23,6 +18,7 @@ type EditableQuiz = {
   title: string;
   description?: string;
   type?: string;
+  category?: string;
   durationMinutes?: number;
   bankIds?: string[];
   questionIds?: string[];
@@ -37,7 +33,7 @@ type QuizBuilderProps = {
 const createEmptyQuiz = () => ({
   title: "",
   description: "",
-  type: "chapter",
+  category: "chapter" as AssessmentCategory,
   durationMinutes: 60,
   randomizeQuestions: false,
   randomizeOptions: false,
@@ -78,7 +74,7 @@ export default function QuizBuilderPage({
     setQuiz({
       title: initialQuiz.title || "",
       description: initialQuiz.description || "",
-      type: initialQuiz.type || "chapter",
+      category: assessmentCategory(initialQuiz),
       durationMinutes: initialQuiz.durationMinutes || 60,
       randomizeQuestions: false,
       randomizeOptions: false,
@@ -128,6 +124,8 @@ export default function QuizBuilderPage({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...quiz,
+          ...(initialQuiz && quiz.category === assessmentCategory(initialQuiz) && { category: undefined }),
+          ...(!isEditing && { type: quiz.category }),
           isActive: true,
         }),
       });
@@ -226,24 +224,8 @@ export default function QuizBuilderPage({
 
           <DescriptionBulletsEditor value={quiz.description || ""} onChange={(description) => setQuiz(prev => ({ ...prev, description }))} />
 
-          <Select
-            value={quiz.type}
-            onValueChange={(v: any) =>
-              setQuiz((prev) => ({
-                ...prev,
-                type: v,
-              }))
-            }
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Quiz Type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="chapter">Chapter Quiz</SelectItem>
-              <SelectItem value="mock">Mock</SelectItem>
-              <SelectItem value="grand-mock">Grand Mock</SelectItem>
-            </SelectContent>
-          </Select>
+          <CategorySelect value={quiz.category}
+            onChange={category => setQuiz(prev => ({ ...prev, category }))} />
 
           <Input
             type="number"

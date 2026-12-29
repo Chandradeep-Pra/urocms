@@ -46,6 +46,7 @@ export type Course = {
   sortOrder?: number | null;
   accessTier?: CourseAccessTier;
   showOnApp?: boolean;
+  enrolledOnly?: boolean;
   membershipRevision?: number;
   memberUserIds?: string[];
   memberUsers?: DirectMember[];

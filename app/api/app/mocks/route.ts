@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { assessmentCategory } from "@/lib/assessmentCategory";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 import { getMockAttemptsCollection } from "@/lib/server/candidateProgress";
@@ -92,6 +93,7 @@ export async function GET(req: NextRequest) {
       return {
         id: doc.id,
         ...data,
+        category: assessmentCategory(data),
         accessType: String(data.accessType || "restricted"),
         attemptsCount: Array.isArray(data.attempts)
           ? data.attempts.length

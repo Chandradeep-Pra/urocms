@@ -15,6 +15,41 @@ function load(file, mocks = {}) {
 const live = load("lib/liveClasses.ts");
 const expiry = load("lib/courseExpiry.ts");
 
+test("private courses require enrolment and keep video grants scoped to the assigned folder",async()=>{
+  const course = {showOnApp:false,enrolledOnly:true,accessTier:"members",
+    memberUserIds:["full","limited","expired","empty"],
+    memberUsers:[{id:"expired",endsAt:"2020-01-01T00:00:00Z"}],
+    memberAccessGrants:[
+      {userId:"limited",sectionGrants:[{sectionId:"one",accessMode:"full"}]},
+      {userId:"empty",sectionGrants:[]}
+    ],
+    sections:["one","two"].map(id=>({id,contentType:"videos",linkedContentIds:["folder-"+id]}))};
+  const collection={where:field=>{
+    const query={orderBy:()=>query,get:()=>({docs:field==="enrolledOnly" && course.enrolledOnly ?
+      [{id:"private",data:()=>course}] : []})};
+    return query;
+  }};
+  const {buildAppContentAccessContext}=load("lib/server/appContentAccess.ts",{
+    "@/lib/courseExpiry":expiry,"@/lib/firebaseAdmin":{getAdminDb:()=>({collection:()=>collection})},
+    "@/lib/appAccess":{FREE_AI_VIVA_MINUTES:0},
+    "@/lib/server/appPlanAccess":{resolveAppPlanAccess:user=>({
+      entitlements:{courses:user.uid==="plan"?["private"]:[],videos:[],videoSections:[]},vivaMinutes:0
+    })}
+  });
+  const check=async(uid,tier="paid")=>{
+    const ctx=await buildAppContentAccessContext({uid,tier,activeCourseIds:[]});
+    return [ctx.courses.length,...["one","two"].map(id=>ctx.getVideoAccess({
+      id:"video-"+id,sectionId:"folder-"+id,effectiveAccessTier:"paid"
+    }).allowed)];
+  };
+  assert.deepEqual(await check("limited"),[1,true,false]);
+  for(const uid of ["full","plan"]) assert.deepEqual(await check(uid),[1,true,true]);
+  for(const uid of ["other","expired","empty"]) assert.deepEqual(await check(uid),[0,false,false]);
+  assert.deepEqual(await check("full","guest"),[0,false,false]);
+  course.enrolledOnly=false;
+  assert.deepEqual(await check("full"),[0,false,false]);
+});
+
 test("UK expiry includes the selected day across both clock changes, with optional renewal", () => {
   const now = new Date("2026-01-01T00:00Z");
   assert.equal(expiry.expiryBoundary("2026-03-29", now), "2026-03-29T23:00:00.000Z");

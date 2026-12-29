@@ -6,12 +6,14 @@ import {
   Clock,
   FileText,
   Plus,
-  Trash2,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { assessmentCategory, isAssessmentCategory, type AssessmentCategory } from "@/lib/assessmentCategory";
+import { AssessmentMenu } from "@/components/dashboard/AssessmentMenu";
 import { adminFetch } from "@/lib/client/adminApi";
+import { CategorySelect, useAssessmentGroups } from "@/components/dashboard/AssessmentPills";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,6 +36,7 @@ interface Quiz {
   id: string;
   title: string;
   type: string;
+  category?: string;
   durationMinutes: number;
 }
 
@@ -47,6 +50,8 @@ interface MockAttempt {
 
 interface MockEvent {
   id: string;
+  type?: string;
+  category?: string;
   quizId: string;
   title: string;
   startTime: string;
@@ -79,12 +84,14 @@ const getTimestamp = (value: any) => {
 export default function GrandMockPage() {
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [mocks, setMocks] = useState<MockEvent[]>([]);
+  const { visible, pills } = useAssessmentGroups(mocks);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deletingMockId, setDeletingMockId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
   const [form, setForm] = useState({
+    category: "mock" as AssessmentCategory,
     quizId: "",
     title: "",
     startTime: "",
@@ -103,7 +110,7 @@ export default function GrandMockPage() {
       const data = await res.json();
 
       const filtered = (data.quizzes || []).filter(
-        (quiz: Quiz) => quiz.type === "mock" || quiz.type === "grand-mock"
+        (quiz: Quiz) => isAssessmentCategory(quiz.type)
       );
 
       setQuizzes(filtered);
@@ -154,6 +161,7 @@ export default function GrandMockPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           quizId: form.quizId,
+          category: form.category,
           title: form.title.trim(),
           startTime: form.startTime,
           endTime: form.endTime || null,
@@ -169,6 +177,7 @@ export default function GrandMockPage() {
       toast.success("Mock scheduled");
       setDialogOpen(false);
       setForm({
+        category: "mock",
         quizId: "",
         title: "",
         startTime: "",
@@ -183,7 +192,7 @@ export default function GrandMockPage() {
 
   const handleDeleteMock = async (mock: MockEvent) => {
     const confirmed = window.confirm(
-      `Delete "${mock.title}"? This will remove the scheduled grand mock.`
+      `Delete "${mock.title}"? This will remove the scheduled assessment.`
     );
 
     if (!confirmed) return;
@@ -212,8 +221,8 @@ export default function GrandMockPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <p className="text-muted-foreground">{mocks.length} mock events</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {pills}
 
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
@@ -223,7 +232,7 @@ export default function GrandMockPage() {
             </Button>
           </DialogTrigger>
 
-          <DialogContent className="sm:max-w-xl">
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
             <DialogHeader>
               <DialogTitle>Schedule Mock Event</DialogTitle>
             </DialogHeader>
@@ -239,6 +248,7 @@ export default function GrandMockPage() {
                     setForm((prev) => ({
                       ...prev,
                       quizId: value,
+                      category: selected ? assessmentCategory(selected) : prev.category,
                       title:
                         !prev.title.trim() || prev.title === quizzes.find((quiz) => quiz.id === prev.quizId)?.title
                           ? selected?.title || ""
@@ -261,6 +271,8 @@ export default function GrandMockPage() {
                   </SelectContent>
                 </Select>
               </div>
+
+              <CategorySelect value={form.category} onChange={category => setForm(prev => ({ ...prev, category }))} />
 
               <div className="space-y-2">
                 <Label htmlFor="mock-name">Mock name</Label>
@@ -329,9 +341,11 @@ export default function GrandMockPage() {
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
+      ) : !visible.length ? (
+        <p role="status" className="py-8 text-center text-sm text-muted-foreground">No scheduled mocks in this group.</p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          {mocks.map((mock) => {
+          {visible.map((mock) => {
             const attemptsCount = Array.isArray(mock.attempts)
               ? mock.attempts.length
               : mock.attemptsCount || 0;
@@ -354,7 +368,18 @@ export default function GrandMockPage() {
                   }`}
                 />
 
-                <div className="relative flex flex-col items-center justify-between gap-6 p-6 md:flex-row">
+                <div className="absolute right-2 top-2 z-10">
+                  <AssessmentMenu
+                    item={mock}
+                    source="mocks"
+                    disabled={deletingMockId === mock.id}
+                    onDelete={() => handleDeleteMock(mock)}
+                    onMoved={category => setMocks(prev => prev.map(row =>
+                      row.id === mock.id ? { ...row, category } : row
+                    ))}
+                  />
+                </div>
+                <div className="relative flex flex-col items-center justify-between gap-6 p-6 md:flex-row md:pr-12">
                   <div
                     className={`flex h-24 w-24 items-center justify-center rounded-2xl text-lg font-bold text-white shadow-md ${
                       deriveStatus(mock) === "Live"
@@ -408,20 +433,6 @@ export default function GrandMockPage() {
                     <p className="text-xs uppercase tracking-widest text-muted-foreground">
                       Attempts
                     </p>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="sm"
-                      className="mt-3"
-                      disabled={deletingMockId === mock.id}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleDeleteMock(mock);
-                      }}
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      {deletingMockId === mock.id ? "Deleting..." : "Delete"}
-                    </Button>
                   </div>
                 </div>
               </div>

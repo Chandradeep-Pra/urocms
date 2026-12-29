@@ -1,3 +1,4 @@
+import { assessmentCategory, assessmentLabels } from "@/lib/assessmentCategory";
 import { directPeriod, historicStart, expiredMembers, MembershipError, type DirectMember } from "@/lib/courseExpiry";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
@@ -129,6 +130,7 @@ export function shapeCourseDoc(
     sortOrder: normalizeSortOrder(data.sortOrder),
     accessTier: normalizeCourseAccessTier(data.accessTier),
     showOnApp: Boolean(data.showOnApp),
+    enrolledOnly: data.enrolledOnly === true,
     memberUserIds: Array.isArray(data.memberUserIds) ? data.memberUserIds : [],
     membershipRevision: Number(data.membershipRevision || 0),
     memberUsers: Array.isArray(data.memberUsers) ? data.memberUsers : [],
@@ -156,6 +158,7 @@ export function parseUpdateCourseInput(body: any) {
     showOnApp: Boolean(body?.showOnApp),
     sections: Array.isArray(body?.sections) ? body.sections : [],
     membershipRevision: body?.membershipRevision as number | undefined,
+    enrolledOnly: typeof body?.enrolledOnly === "boolean" ? body.enrolledOnly : undefined,
     expiryChange: body?.expiryChange as { userId: string; date: string | null; start?: string } | undefined,
     memberUserIds: Array.isArray(body?.memberUserIds) ? body.memberUserIds : [],
     memberAccessGrants: normalizeCourseMemberAccessGrants(body?.memberAccessGrants),
@@ -379,6 +382,7 @@ export async function updateCourse(
     memberUsers,
     memberAccessGrants,
     membershipRevision: membershipRevision + 1,
+    enrolledOnly: !input.showOnApp && (input.enrolledOnly ?? previousData.enrolledOnly === true),
     nextDirectExpiry: nextExpiry(memberUsers, now.toISOString(), previousData.nextDirectExpiry),
     sections: input.sections,
     updatedAt: FieldValue.serverTimestamp(),
@@ -529,13 +533,14 @@ export async function loadCourseContentCatalog() {
         id: doc.id,
         title: String(data.title || "Untitled Mock"),
         type: String(data.type || "mock"),
+        category: assessmentCategory(data),
       };
     })
     .filter((item) => item.type === "mock")
     .map((item) => ({
       id: item.id,
       title: item.title,
-      subtitle: "Mock",
+      subtitle: assessmentLabels[item.category],
     }));
 
   const grandMocks = mocksSnap.docs
@@ -545,13 +550,14 @@ export async function loadCourseContentCatalog() {
         id: doc.id,
         title: String(data.title || "Untitled Grand Mock"),
         type: String(data.type || "mock"),
+        category: assessmentCategory(data),
       };
     })
     .filter((item) => item.type === "grand-mock")
     .map((item) => ({
       id: item.id,
       title: item.title,
-      subtitle: "Grand Mock",
+      subtitle: assessmentLabels[item.category],
     }));
 
   const aiVivas = vivaCasesSnap.docs.map((doc) => {

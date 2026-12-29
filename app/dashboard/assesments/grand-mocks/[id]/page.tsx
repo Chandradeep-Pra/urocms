@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { assessmentCategory, isAssessmentCategory, type AssessmentCategory } from "@/lib/assessmentCategory";
+import { CategorySelect } from "@/components/dashboard/AssessmentPills";
 import { adminFetch } from "@/lib/client/adminApi";
 import QuestionDetails from "@/components/dashboard/QuestionDetails";
 import ExportTestPdf from "@/components/dashboard/ExportTestPdf";
@@ -44,6 +46,7 @@ interface QuizOption {
   id: string;
   title: string;
   type: string;
+  category?: string;
   durationMinutes: number;
 }
 
@@ -95,6 +98,7 @@ export default function GrandMockDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
+    category: "mock" as AssessmentCategory,
     quizId: "",
     title: "",
     accessType: "restricted" as "public" | "restricted",
@@ -111,6 +115,7 @@ export default function GrandMockDetailsPage() {
       const nextMock = data.mock;
       setMock(nextMock);
       setForm({
+        category: assessmentCategory(nextMock),
         quizId: nextMock.quizId,
         title: nextMock.title || nextMock.quiz?.title || "",
         accessType: nextMock.accessType === "public" ? "public" : "restricted",
@@ -130,7 +135,7 @@ export default function GrandMockDetailsPage() {
       const res = await adminFetch("/api/quizzes");
       const data = await res.json();
       const filtered = (data.quizzes || []).filter(
-        (quiz: QuizOption) => quiz.type === "mock" || quiz.type === "grand-mock"
+        (quiz: QuizOption) => isAssessmentCategory(quiz.type)
       );
       setQuizzes(filtered);
     } catch {
@@ -181,6 +186,7 @@ export default function GrandMockDetailsPage() {
     try {
       const payload = {
         quizId: form.quizId,
+        category: form.category,
         title: form.title.trim(),
         accessType: form.accessType,
         startTime: form.startTime,
@@ -333,6 +339,10 @@ export default function GrandMockDetailsPage() {
                 </p>
               </div>
 
+              <div className="md:col-span-2">
+                <CategorySelect value={form.category} onChange={category => setForm(prev => ({ ...prev, category }))} />
+                <p className="mt-1 text-xs text-muted-foreground">Changing this group keeps existing course attachments.</p>
+              </div>
               <div className="space-y-2">
                 <Label>Linked Quiz</Label>
                 <Select

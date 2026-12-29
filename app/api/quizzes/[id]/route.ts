@@ -1,3 +1,4 @@
+import { isAssessmentCategory } from "@/lib/assessmentCategory";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { FieldValue } from "firebase-admin/firestore";
 import { NextRequest, NextResponse } from "next/server";
@@ -38,6 +39,10 @@ export async function PUT(req: NextRequest, context: QuizRouteContext) {
   try {
     const { id } = await context.params;
     const body = await req.json();
+    if (body.category !== undefined && !isAssessmentCategory(body.category)) {
+      return NextResponse.json({ error: "Invalid assessment type" }, { status: 400 });
+    }
+    if (body.category !== undefined) delete body.type;
     const docRef = getAdminDb().collection("quizzes").doc(id);
     const doc = await docRef.get();
 

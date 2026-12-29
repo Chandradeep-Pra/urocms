@@ -53,3 +53,4 @@ next-env.d.ts
 !/tests/admin-activity.test.cjs
 !/tests/standalone-plans.test.cjs
 !/tests/live-classes.test.cjs
+!/tests/assessment-groups.test.cjs

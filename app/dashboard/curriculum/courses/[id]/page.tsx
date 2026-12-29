@@ -29,7 +29,6 @@ import {
 import { EmptyState } from "@/components/dashboard/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
 import { adminFetch } from "@/lib/client/adminApi";
 
 export default function CourseDetailPage() {
@@ -235,11 +234,12 @@ export default function CourseDetailPage() {
     });
   };
 
-  const updateCourseVisibility = async (checked: boolean) => {
+  const updateCourseVisibility = async (visibility: string) => {
     if (!course) return;
     await persistCourse({
       ...course,
-      showOnApp: checked,
+      showOnApp: visibility === "listed",
+      enrolledOnly: visibility === "enrolled",
     });
   };
 
@@ -539,7 +539,7 @@ export default function CourseDetailPage() {
                 </h1>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <CourseAccessBadge accessTier={course.accessTier} />
-                  <CourseVisibilityBadge showOnApp={course.showOnApp} />
+                  <CourseVisibilityBadge showOnApp={course.showOnApp} enrolledOnly={course.enrolledOnly} />
                 </div>
                 <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
                   {course.description || "No description added for this course yet."}
@@ -560,17 +560,16 @@ export default function CourseDetailPage() {
                 />
               </div>
               <div className="min-w-[220px] rounded-2xl bg-slate-50 px-4 py-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
-                      Show On App
-                    </p>
-                  </div>
-                  <Switch
-                    checked={Boolean(course.showOnApp)}
-                    onCheckedChange={updateCourseVisibility}
-                  />
-                </div>
+                <label className="block text-xs font-semibold text-slate-500">
+                  App visibility
+                  <select className="mt-1 block w-full rounded-lg border bg-white p-2 text-sm text-slate-900"
+                    value={course.showOnApp ? "listed" : course.enrolledOnly ? "enrolled" : "hidden"}
+                    disabled={saving} onChange={event => updateCourseVisibility(event.target.value)}>
+                    <option value="listed">Listed in app</option>
+                    <option value="enrolled">Enrolled students only</option>
+                    <option value="hidden">Hidden from everyone</option>
+                  </select>
+                </label>
               </div>
             </div>
           </div>

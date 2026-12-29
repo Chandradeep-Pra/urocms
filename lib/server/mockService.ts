@@ -1,3 +1,4 @@
+import { assessmentCategory, isAssessmentCategory } from "@/lib/assessmentCategory";
 import { notifyAdmin } from "@/lib/server/adminActivity";
 import { loadTestQuestions } from "./testQuestions";
 import { FieldValue } from "firebase-admin/firestore";
@@ -19,6 +20,7 @@ type MockAttemptInput = {
 };
 
 type MockScheduleInput = {
+  category?: unknown;
   quizId?: unknown;
   title?: unknown;
   startTime?: unknown;
@@ -203,7 +205,7 @@ async function getMockQuizOrThrow(quizId: string) {
   }
 
   const quizData = quizDoc.data() ?? {};
-  if (quizData.type !== "mock" && quizData.type !== "grand-mock") {
+  if (!isAssessmentCategory(quizData.type)) {
     throw new Error("Only mock type quizzes can be linked");
   }
 
@@ -335,11 +337,17 @@ export async function createMockSchedule(input: MockScheduleInput) {
     fallbackDurationMinutes: normalizeDurationMinutes(quiz.data.durationMinutes, 60),
   });
 
+  const category = isAssessmentCategory(input.category)
+    ? input.category
+    : assessmentCategory({ ...quiz.data, title });
+  // Scheduled chapters use the existing mock renderer and attachment IDs.
+  const type = category === "grand-mock" ? "grand-mock" : "mock";
   const docRef = await getAdminDb().collection("mocks").add({
+    category,
     quizId,
     title,
     description: String(quiz.data.description || "").trim(),
-    type: quiz.data.type,
+    type,
     accessType: normalizeAccessType(input.accessType),
     startTime: schedule.startTime,
     endTime: schedule.endTime,
@@ -352,7 +360,7 @@ export async function createMockSchedule(input: MockScheduleInput) {
   return {
     id: docRef.id,
     title,
-    type: String(quiz.data.type || "mock"),
+    type,
     accessType: normalizeAccessType(input.accessType),
   };
 }
@@ -400,10 +408,7 @@ export async function updateMockSchedule(id: string, input: MockScheduleInput) {
   const quiz = await getMockQuizOrThrow(nextQuizId);
   const title = resolveMockTitle(input.title, existingMock.title || quiz.data.title);
   const nextAccessType = normalizeAccessType(input.accessType ?? existingMock.accessType);
-  const normalizedAttempts =
-    input.attempts !== undefined
-      ? normalizeAttempts(input.attempts)
-      : normalizeAttempts(existingMock.attempts);
+  const normalizedAttempts = input.attempts === undefined ? undefined : normalizeAttempts(input.attempts);
   const schedule = buildMockScheduleWindow({
     startTime: input.startTime,
     endTime: input.endTime,
@@ -420,13 +425,12 @@ export async function updateMockSchedule(id: string, input: MockScheduleInput) {
     quizId: nextQuizId,
     title,
     description: String(quiz.data.description || "").trim(),
-    type: quiz.data.type || existingMock.type || "mock",
+    ...(isAssessmentCategory(input.category) ? { category: input.category } : {}),
     accessType: nextAccessType,
     startTime: schedule.startTime,
     endTime: schedule.endTime,
     durationMinutes: schedule.durationMinutes,
-    attempts: normalizedAttempts,
-    attemptsCount: normalizedAttempts.length,
+    ...(normalizedAttempts && { attempts: normalizedAttempts, attemptsCount: normalizedAttempts.length }),
     updatedAt: FieldValue.serverTimestamp(),
   });
 

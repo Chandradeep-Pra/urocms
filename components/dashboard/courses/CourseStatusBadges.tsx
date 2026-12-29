@@ -20,7 +20,7 @@ export function CourseAccessBadge({ accessTier }: { accessTier?: CourseAccessTie
   );
 }
 
-export function CourseVisibilityBadge({ showOnApp }: { showOnApp?: boolean }) {
+export function CourseVisibilityBadge({ showOnApp, enrolledOnly }: { showOnApp?: boolean; enrolledOnly?: boolean }) {
   return (
     <Badge
       variant="outline"
@@ -30,7 +30,7 @@ export function CourseVisibilityBadge({ showOnApp }: { showOnApp?: boolean }) {
           : "border-slate-200 bg-slate-100 text-slate-600"
       }
     >
-      {showOnApp ? "Visible On App" : "Hidden From App"}
+      {showOnApp ? "Visible On App" : enrolledOnly ? "Enrolled students only" : "Hidden From App"}
     </Badge>
   );
 }
