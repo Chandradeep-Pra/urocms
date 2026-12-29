@@ -46,6 +46,7 @@ export async function GET(req: NextRequest) {
 
       return {
         id: doc.id,
+        leaderboardAvailable: effectiveAccess.allowed && effectiveAccess.mode === "full",
         title: data.title ?? "",
         category: assessmentCategory({ ...data, type: quizType }),
         description: data.description ?? "",
