@@ -24,8 +24,8 @@ test("private courses require enrolment and keep video grants scoped to the assi
       {userId:"empty",sectionGrants:[]}
     ],
     sections:["one","two"].map(id=>({id,contentType:"videos",linkedContentIds:["folder-"+id]}))};
-  const collection={where:field=>{
-    const query={orderBy:()=>query,get:()=>({docs:field==="enrolledOnly" && course.enrolledOnly ?
+  const collection={where:(field,op,value)=>{
+    const query={orderBy:()=>query,get:()=>({docs:field==="showOnApp" && course.showOnApp===value ?
       [{id:"private",data:()=>course}] : []})};
     return query;
   }};
@@ -33,7 +33,8 @@ test("private courses require enrolment and keep video grants scoped to the assi
     "@/lib/courseExpiry":expiry,"@/lib/firebaseAdmin":{getAdminDb:()=>({collection:()=>collection})},
     "@/lib/appAccess":{FREE_AI_VIVA_MINUTES:0},
     "@/lib/server/appPlanAccess":{resolveAppPlanAccess:user=>({
-      entitlements:{courses:user.uid==="plan"?["private"]:[],videos:[],videoSections:[]},vivaMinutes:0
+      entitlements:{courses:user.uid==="plan"?["private"]:[],videos:[],videoSections:[],
+        quizzes:[],chapters:[],chapterGroups:[],mocks:[]},vivaMinutes:0
     })}
   });
   const check=async(uid,tier="paid")=>{
@@ -47,7 +48,45 @@ test("private courses require enrolment and keep video grants scoped to the assi
   for(const uid of ["other","expired","empty"]) assert.deepEqual(await check(uid),[0,false,false]);
   assert.deepEqual(await check("full","guest"),[0,false,false]);
   course.enrolledOnly=false;
-  assert.deepEqual(await check("full"),[0,false,false]);
+  assert.deepEqual(await check("full"),[0,true,true]);
+  assert.deepEqual(await check("limited"),[0,true,false]);
+  assert.deepEqual(await check("plan"),[0,true,true]);
+  for(const uid of ["other","expired","empty"]) assert.deepEqual(await check(uid),[0,false,false]);
+  // Mobile and the authenticated Testing Zone proxy both consume this response.
+  const videoDocs = {
+    videoSections: [{id:"folder-one",data:()=>({title:"Live SBA sessions",accessTier:"paid"})}],
+    videoItems: [{id:"video-one",data:()=>({title:"Lesson 1",sectionId:"folder-one",
+      provider:"drive",storagePath:"videos/lesson.mp4",effectiveAccessTier:"paid"})}],
+  };
+  for (const uid of ["limited","plan","expired","other"]) {
+    const route=load("app/api/app/videos/library/route.ts",{
+      "@/lib/server/appContentAccess":{buildAppContentAccessContext},
+      "@/lib/server/appSession":{requireAppUser:()=>({user:{uid,tier:"paid",activeCourseIds:[]}})},
+      "@/lib/server/videoCatalogDto":load("lib/server/videoCatalogDto.ts"),
+      "@/lib/server/apiMetrics":{privateJsonResponse:data=>data},
+      "@/lib/firebaseAdmin":{getAdminDb:()=>({collection:name=>({get:()=>({docs:videoDocs[name]})})})}
+    });
+    const library=await route.GET({url:"https://example.org/api/app/videos/library"});
+    const expected=["limited","plan"].includes(uid) ? "full" : "locked";
+    assert.equal(library.sections[0].title,"Live SBA sessions");
+    assert.equal(library.sections[0].access.mode,expected);
+    assert.equal(library.sections[0].videos[0].access.mode,expected);
+  }
+  course.sections.push(
+    {id:"tests",contentType:"chapter-quizzes",linkedContentIds:["bank"]},
+    {id:"mini",contentType:"mocks",linkedContentIds:["m1","m2"]},
+    {id:"grand",contentType:"grand-mocks",linkedContentIds:["g"]}
+  );
+  course.memberAccessGrants[0].sectionGrants.push({sectionId:"mini",accessMode:"partial",contentIds:["m1"]});
+  for(const uid of ["full","plan","limited","expired","other"]){
+    const ctx=await buildAppContentAccessContext({uid,tier:"paid",activeCourseIds:[]});
+    assert.equal(ctx.courses.length,0);
+    const full=uid==="full"||uid==="plan";
+    assert.equal(ctx.getQuizAccess({id:"quiz",bankIds:["bank"],type:"chapter"}).allowed,full);
+    assert.equal(ctx.getMockAccess({id:"m1"}).allowed,full||uid==="limited");
+    assert.equal(ctx.getMockAccess({id:"m2"}).allowed,full);
+    assert.equal(ctx.getMockAccess({id:"g",type:"grand-mock"}).allowed,full);
+  }
 });
 
 test("UK expiry includes the selected day across both clock changes, with optional renewal", () => {

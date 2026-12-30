@@ -37,6 +37,15 @@ function createEmailTransporter() {
   };
 }
 
+export async function sendGuestCode(to: string, code: string) {
+  const { user, transporter } = createEmailTransporter();
+  await transporter.sendMail({
+    from: { name: "Urologics", address: user }, to: { name: "", address: to },
+    subject: "Your Urologics verification code",
+    text: "Your Urologics verification code is " + code + ". It expires in 10 minutes. Do not share it. If you did not request this code, ignore this email.",
+  });
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")

@@ -176,7 +176,11 @@ export async function getCourseById(id: string) {
   return shapeCourseDoc(doc);
 }
 
-export async function createCourse(input: ReturnType<typeof parseCreateCourseInput>) {
+export async function createCourse(
+  input: ReturnType<typeof parseCreateCourseInput>,
+  included: import("@/lib/courseDetails").Point[] = [],
+  banner: import("@/lib/courseDetails").Banner = "kidneys",
+) {
   const slug = createCourseSlug(input.title);
   const existingCourses = await getAdminDb().collection("courses").get();
   const nextSortOrder =
@@ -187,6 +191,7 @@ export async function createCourse(input: ReturnType<typeof parseCreateCourseInp
     }, 0) + 10;
 
   const docRef = await getAdminDb().collection("courses").add({
+    courseDetails: { included, banner },
     title: input.title,
     description: input.description,
     slug,
@@ -648,6 +653,7 @@ export async function listAppCoursesForUser(user: AppUserSession) {
         accessTier: course.accessTier,
         showOnApp: true,
         sectionCount: course.sections.length,
+        videoTests: courseAccess.allowed ? course.videoTests.map(({videoId,testKey}: {videoId:string; testKey:string}) => ({videoId,testKey})) : [],
         sections: course.sections.map((section: any) => {
           const sectionAccess = accessContext.getSectionAccess(course, section);
           const items = contentLookup[section.contentType] || new Map();

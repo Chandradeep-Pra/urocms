@@ -12,7 +12,7 @@ import { sendWelcomeEmail } from "@/lib/server/emailService";
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = await requireAppUser(req);
+    const auth = await requireAppUser(req, {requireVerifiedEmail:true});
     if ("response" in auth) return auth.response;
 
     const {

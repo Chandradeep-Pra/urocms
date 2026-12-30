@@ -54,3 +54,5 @@ next-env.d.ts
 !/tests/standalone-plans.test.cjs
 !/tests/live-classes.test.cjs
 !/tests/assessment-groups.test.cjs
+!/tests/course-details.test.cjs
+!/tests/mobile-course.test.cjs

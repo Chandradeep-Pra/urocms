@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminSession } from "@/lib/server/adminAccess";
+import { parseBanner, parsePoints } from "@/lib/courseDetails";
 import { requireAppUser } from "@/lib/server/appSession";
 import {
   createCourse,
@@ -46,13 +47,18 @@ export async function POST(req: NextRequest) {
   if (response) return response;
 
   try {
-    const input = parseCreateCourseInput(await req.json());
+    const body = await req.json();
+    const included = parsePoints(body.included ?? []);
+    if (!included) return NextResponse.json({ error: "Invalid course highlights." }, { status: 400 });
+    const input = parseCreateCourseInput(body);
 
     if (!input.title) {
       return NextResponse.json({ error: "Course title is required" }, { status: 400 });
     }
 
-    const course = await createCourse(input);
+    const banner = parseBanner(body.banner ?? "kidneys");
+    if (!banner) return NextResponse.json({ error: "Invalid course banner." }, { status: 400 });
+    const course = await createCourse(input, included, banner);
     return NextResponse.json({ success: true, course });
   } catch (error) {
     console.error("Course create error:", error);

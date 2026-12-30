@@ -1,0 +1,74 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const ts = require("typescript");
+const fs = require("node:fs");
+
+function load(file, mocks = {}) {
+  const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  new Function("exports", "require", js)(exports, name => mocks[name] ?? require(name));
+  return exports;
+}
+
+const details = load("lib/courseDetails.ts");
+test("all 30 course icons survive saving and reopening", () => {
+  assert.equal(new Set(details.pointIcons).size, 30);
+  const included = details.pointIcons.map(icon => ({ text: icon, icon }));
+  assert.deepEqual(details.readDetails({courseDetails: {included}}).included, included);
+});
+const options = {plans:[{id:"p"}], testimonials:[{id:"t"}], videos:[{id:"v"}], tests:[{id:"quizzes/q"}]};
+const value = {banner:"study", description:"About", included:[{text:"Lessons",icon:"Video"}], planId:"p",
+  testimonialIds:["t"], videoTests:[{videoId:"v",testKey:"quizzes/q"}]};
+
+test("older courses retain their description and need no migration", () => {
+  const original = details.readDetails({description:"Existing"});
+  assert.deepEqual(original,{banner:"kidneys",description:"Existing",included:[],planId:"",testimonialIds:[],videoTests:[]});
+  assert.deepEqual(details.validateDetails(original,options),original);
+});
+
+test("each banner has a local image and survives saving", () => {
+  for (const {id} of details.courseBanners) {
+    assert.ok(fs.existsSync("public/course-banners/"+id+".webp"));
+    const courseDetails = details.validateDetails({...value,banner:id},options);
+    assert.equal(details.readDetails({courseDetails}).banner,id);
+  }
+  assert.equal(details.validateDetails({...value,banner:"unknown"},options),null);
+});
+
+test("points keep their order, skip blank lines and default to bullets", () => {
+  assert.deepEqual(details.parsePoints([{text:"  First "},{text:" "},{text:"Second",icon:"Live"},{text:"Last",icon:"Unknown"}]),
+    [{text:"First",icon:"Bullet"},{text:"Second",icon:"Live"},{text:"Last",icon:"Bullet"}]);
+});
+
+test("only valid references and one chapter test per course video are accepted", () => {
+  assert.deepEqual(details.validateDetails(value,options),value);
+  for (const patch of [{planId:"bad"},{testimonialIds:["bad"]},{testimonialIds:["t","t"]},
+    {videoTests:[...value.videoTests,...value.videoTests]},
+    {videoTests:[{videoId:"other",testKey:"quizzes/q"}]},
+    {videoTests:[{videoId:"v",testKey:"mocks/q"}]}]) {
+    assert.equal(details.validateDetails({...value,...patch},options),null);
+  }
+});
+
+test("admin update checks revision and leaves grants, schedules and sections untouched",async () => {
+  let written;
+  const doc = {data:()=>({membershipRevision:2}),updateTime:"before",ref:{update:(data,guard)=>{written={data,guard}}}};
+  const route = load("app/api/courses/[id]/details/route.ts",{
+    "next/server":{NextResponse:{json:(body,{status})=>({body,status})}},
+    "firebase-admin/firestore":{FieldValue:{serverTimestamp:()=>1}},
+    "@/lib/server/adminAccess":{requireAdminSession:async req=>req.auth?{}:{response:{status:403}}},
+    "@/lib/firebaseAdmin":{getAdminDb:()=>({collection:()=>({doc:()=>({get:async()=>doc})})})},
+    "@/lib/server/courseDetails":{courseOptions:async()=>options},
+    "@/lib/courseDetails":details,
+  });
+  const save=(revision,auth=true)=>route.PUT({method:"PUT",auth,json:async()=>({revision,details:value})},{params:{id:"a"}});
+  assert.equal((await save(2,false)).status,403);
+  assert.equal((await save(1)).status,409);
+  assert.equal(written,undefined);
+  assert.equal((await save(2)).status,200);
+  assert.deepEqual(written.guard,{lastUpdateTime:"before"});
+  assert.deepEqual(Object.keys(written.data).sort(),["courseDetails","description","membershipRevision","updatedAt"]);
+  assert.deepEqual(details.readDetails(written.data),value);
+});

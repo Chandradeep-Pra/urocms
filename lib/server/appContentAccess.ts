@@ -24,6 +24,7 @@ type CourseMemberGrant = {
 };
 
 type CourseRecord = {
+  videoTests: { videoId: string; testKey: string }[];
   id: string;
   title: string;
   description: string;
@@ -31,6 +32,7 @@ type CourseRecord = {
   sortOrder: number | null;
   accessTier: "free" | "members";
   showOnApp: boolean;
+  enrolledOnly: boolean;
   memberUserIds: string[];
   memberAccessGrants: CourseMemberGrant[];
   sections: any[];
@@ -144,14 +146,14 @@ function getPreviewLimit(type: QuizType) {
   return isPreviewableQuizType(type) ? FREE_CHAPTER_PREVIEW_LIMIT : 0;
 }
 
-async function loadVisibleCourses(user: AppUserSession) {
+async function loadAccessCourses(user: AppUserSession) {
   const collection = getAdminDb().collection("courses");
   const [listed, privateCourses] = await Promise.all([
     collection.where("showOnApp", "==", true).orderBy("createdAt", "asc").get(),
-    user.tier === "guest" ? null : collection.where("enrolledOnly", "==", true).get(),
+    user.tier === "guest" ? null : collection.where("showOnApp", "==", false).get(),
   ]);
   const sortedDocs = [...listed.docs, ...(privateCourses?.docs ?? []).filter(doc =>
-    doc.data().showOnApp === false && doc.data().enrolledOnly === true
+    doc.data().showOnApp === false
   )].sort((left, right) => {
     const leftData = left.data() ?? {};
     const rightData = right.data() ?? {};
@@ -179,10 +181,12 @@ async function loadVisibleCourses(user: AppUserSession) {
       id: doc.id,
       title: normalizeString(data.title),
       description: normalizeString(data.description),
+      videoTests: Array.isArray(data.courseDetails?.videoTests) ? data.courseDetails.videoTests : [],
       slug: normalizeString(data.slug),
       sortOrder: normalizeSortOrder(data.sortOrder),
       accessTier: normalizeCourseAccessTier(data.showOnApp ? data.accessTier : "members"),
       showOnApp: Boolean(data.showOnApp),
+      enrolledOnly: data.enrolledOnly === true,
       memberUserIds: normalizeIdList(data.memberUserIds).filter(id => !expired.has(id)),
       memberAccessGrants: Array.isArray(data.memberAccessGrants)
         ? data.memberAccessGrants.filter((g: CourseMemberGrant) => !expired.has(g?.userId)).map((grant: any) => ({
@@ -245,14 +249,14 @@ function courseMatchesViva(course: CourseRecord, vivaId: string) {
 export async function buildAppContentAccessContext(user: AppUserSession) {
   const [planAccess, candidates] = await Promise.all([
     resolveAppPlanAccess(user),
-    loadVisibleCourses(user),
+    loadAccessCourses(user),
   ]);
 
   const entitlements = planAccess.entitlements;
   const activeCourseIds = toSet(user.activeCourseIds);
   const planCourseIds = toSet(entitlements.courses);
-  // Resolve visibility for this learner only. Never expose a private course
-  // through a matching title, a standalone video purchase or a stale profile ID.
+  // Hidden courses can grant content to enrolled learners without listing the course.
+  // Never infer enrolment from a matching title, individual purchase or stale profile ID.
   const courses = candidates.filter(course => {
     if (course.showOnApp) return true;
     if (user.tier === "guest") return false;
@@ -261,7 +265,10 @@ export async function buildAppContentAccessContext(user: AppUserSession) {
     if (grant) return grant.sectionGrants.some(({ sectionId }: CourseSectionGrant) =>
       course.sections.some(section => section?.id === sectionId));
     return course.memberUserIds.includes(user.uid);
-  }).map(course => ({ ...course, showOnApp: true }));
+  });
+  const visibleCourses = courses
+    .filter(course => course.showOnApp || course.enrolledOnly)
+    .map(course => ({ ...course, showOnApp: true }));
   const freeCourseIds = new Set(
     courses
       .filter((course) => course.accessTier === "free")
@@ -863,7 +870,7 @@ export async function buildAppContentAccessContext(user: AppUserSession) {
 
   return {
     user,
-    courses,
+    courses: visibleCourses,
     planAccess,
     entitlements,
     fullCourseIds,

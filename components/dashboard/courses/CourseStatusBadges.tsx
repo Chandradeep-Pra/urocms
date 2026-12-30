@@ -30,7 +30,7 @@ export function CourseVisibilityBadge({ showOnApp, enrolledOnly }: { showOnApp?:
           : "border-slate-200 bg-slate-100 text-slate-600"
       }
     >
-      {showOnApp ? "Visible On App" : enrolledOnly ? "Enrolled students only" : "Hidden From App"}
+      {showOnApp ? "Visible On App" : enrolledOnly ? "Enrolled students only" : "Hidden from app"}
     </Badge>
   );
 }

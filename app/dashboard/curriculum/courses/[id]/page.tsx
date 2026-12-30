@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowLeft, CalendarDays, Layers, Users } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarDays, Layers, Users } from "lucide-react";
+import { CourseDetailsEditor } from "@/components/dashboard/courses/CourseDetailsEditor";
 import { toast } from "sonner";
 import { CourseAccessTierSwitch } from "@/components/dashboard/courses/CourseAccessTierSwitch";
 import { CourseMemberAccessGrantManager } from "@/components/dashboard/courses/CourseMemberAccessGrantManager";
@@ -38,6 +39,7 @@ export default function CourseDetailPage() {
   const [course, setCourse] = useState<Course | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [detailsOpened, setDetailsOpened] = useState(false);
   const [newSection, setNewSection] = useState<CourseSection>(emptySection);
   const [catalog, setCatalog] = useState<SectionCatalog>({
     videos: [],
@@ -541,7 +543,7 @@ export default function CourseDetailPage() {
                   <CourseAccessBadge accessTier={course.accessTier} />
                   <CourseVisibilityBadge showOnApp={course.showOnApp} enrolledOnly={course.enrolledOnly} />
                 </div>
-                <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
+                <p className="mt-2 line-clamp-2 max-w-3xl text-sm leading-6 text-slate-500">
                   {course.description || "No description added for this course yet."}
                 </p>
               </div>
@@ -561,23 +563,29 @@ export default function CourseDetailPage() {
               </div>
               <div className="min-w-[220px] rounded-2xl bg-slate-50 px-4 py-4">
                 <label className="block text-xs font-semibold text-slate-500">
-                  App visibility
+                  Courses tab visibility
                   <select className="mt-1 block w-full rounded-lg border bg-white p-2 text-sm text-slate-900"
                     value={course.showOnApp ? "listed" : course.enrolledOnly ? "enrolled" : "hidden"}
                     disabled={saving} onChange={event => updateCourseVisibility(event.target.value)}>
                     <option value="listed">Listed in app</option>
                     <option value="enrolled">Enrolled students only</option>
-                    <option value="hidden">Hidden from everyone</option>
+                    <option value="hidden">Hidden from app</option>
                   </select>
+                  {!course.showOnApp && !course.enrolledOnly && (
+                    <span className="mt-1 block max-w-60 font-normal">
+                      Hides the course card. Enrolled students keep access to videos in the app and Testing Zone, and tests in Mocks.
+                    </span>
+                  )}
                 </label>
               </div>
             </div>
           </div>
         </div>
 
-        <Tabs defaultValue="schedule" className="gap-5">
+        <Tabs defaultValue="schedule" className="gap-5" onValueChange={tab => { if (tab === "details") setDetailsOpened(true); }}>
           <TabsList aria-label="Course management" className="h-auto max-w-full flex-wrap gap-2 rounded-full bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto">
             {[
+              { value: "details", label: "Course Details", icon: BookOpen },
               { value: "schedule", label: "Live Class Schedule", icon: CalendarDays },
               { value: "members", label: "Course Members", icon: Users, count: new Set([...(course.memberUserIds || []), ...memberCatalog.filter(user => user.period).map(user => user.id)]).size },
               { value: "sections", label: "Manage Sections", icon: Layers, count: sectionCount },
@@ -591,6 +599,11 @@ export default function CourseDetailPage() {
               </TabsTrigger>
             ))}
           </TabsList>
+          <TabsContent value="details" forceMount className="data-[state=inactive]:hidden">
+            {detailsOpened && <CourseDetailsEditor key={course.id} course={course} saving={saving}
+              setSaving={setSaving} onSaved={(description, membershipRevision) =>
+                setCourse(prev => prev && { ...prev, description, membershipRevision })} />}
+          </TabsContent>
           <TabsContent value="schedule" forceMount className="data-[state=inactive]:hidden">
             <LiveSchedule key={course.id} id={course.id} title={course.title} />
           </TabsContent>

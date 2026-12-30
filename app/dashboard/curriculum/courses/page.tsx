@@ -5,6 +5,10 @@ import { BookOpen, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { CourseAccessTierSwitch } from "@/components/dashboard/courses/CourseAccessTierSwitch";
 import { CourseCard } from "@/components/dashboard/courses/CourseCard";
+import { CoursePoints } from "@/components/dashboard/courses/CoursePoints";
+import { CourseBanner } from "@/components/dashboard/courses/CourseBanner";
+import type { Banner } from "@/lib/courseDetails";
+import type { Point } from "@/lib/courseDetails";
 import { emptyCourseForm, type Course } from "@/components/dashboard/courses/types";
 import { EmptyState } from "@/components/dashboard/shared/EmptyState";
 import { SectionHeader } from "@/components/dashboard/shared/SectionHeader";
@@ -28,6 +32,8 @@ export default function CoursesPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState(emptyCourseForm);
+  const [included, setIncluded] = useState<Point[]>([]);
+  const [banner, setBanner] = useState<Banner>("kidneys");
   const [saving, setSaving] = useState(false);
 
   const fetchCourses = async () => {
@@ -59,12 +65,14 @@ export default function CoursesPage() {
       const res = await adminFetch("/api/courses", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, included, banner }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create course");
       toast.success("Course created");
       setForm(emptyCourseForm);
+      setIncluded([]);
+      setBanner("kidneys");
       setDialogOpen(false);
       fetchCourses();
     } catch (error) {
@@ -123,7 +131,7 @@ export default function CoursesPage() {
                   Create Course
                 </Button>
               </DialogTrigger>
-              <DialogContent className="rounded-3xl">
+              <DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl">
                 <DialogHeader>
                   <DialogTitle>Create course</DialogTitle>
                 </DialogHeader>
@@ -164,15 +172,17 @@ export default function CoursesPage() {
                       className="min-h-[120px]"
                     />
                   </div>
+                  <CourseBanner title={form.title} value={banner} onChange={setBanner} />
+                  <CoursePoints items={included} onChange={setIncluded} />
                   <CourseAccessTierSwitch
                     value={form.accessTier}
                     onChange={(value) => setForm((prev) => ({ ...prev, accessTier: value }))}
                   />
                   <div className="flex items-center justify-between rounded-2xl border border-slate-200 px-4 py-3">
                     <div>
-                      <p className="text-sm font-medium text-slate-900">Show on app</p>
+                      <p className="text-sm font-medium text-slate-900">Show in Courses</p>
                       <p className="text-xs text-slate-500">
-                        Keep this off until the course is ready for learners.
+                        Enrolled students keep access to videos and tests when the course is hidden.
                       </p>
                     </div>
                     <Switch

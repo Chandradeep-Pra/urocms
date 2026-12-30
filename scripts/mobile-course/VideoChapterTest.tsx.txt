@@ -1,0 +1,44 @@
+import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { useAuth } from "@/auth/AuthProvider";
+import { useCoursesQuery, useMocksQuery, useQuizzesQuery } from "@/services/appQueries";
+import { useTheme } from "@/theme/ThemeProvider";
+import type { Course } from "@/services/appApi";
+
+type WithTests = Course & {videoTests?: {videoId:string;testKey:string}[]};
+
+type Props = {courseId?:string;videoId:string;videos?:never;listed?:never}
+  | {courseId:string;videos:Set<string>;listed:Set<string>;videoId?:never};
+export function VideoChapterTest({videoId,courseId,videos,listed}:Props) {
+  const {user} = useAuth();
+  const {colors} = useTheme();
+  const courses = useCoursesQuery(user?.uid);
+  const keys = new Set((courses.data?.courses ?? []).flatMap((course: WithTests) =>
+    (courseId && course.id !== courseId) || !course.access?.allowed ? [] :
+    (course.videoTests ?? []).filter(link => videos ? videos.has(link.videoId) : link.videoId === videoId).map(link=>link.testKey)));
+  const quiz = useQuizzesQuery(user?.uid, undefined, [...keys].some(k=>!k.startsWith("mocks/")));
+  const mock = useMocksQuery(user?.uid, [...keys].some(k=>k.startsWith("mocks/")));
+  if (!keys.size) return null;
+  const items = [
+    ...(quiz.data?.quizzes ?? []).filter(q => keys.has("quizzes/"+q.id) ||
+      (q.bankIds ?? []).some(id=>keys.has("chapters/"+id))).map(q=>({...q,kind:"quiz"})),
+    ...(mock.data?.mocks ?? []).filter(m=>keys.has("mocks/"+m.id)).map(m=>({...m,kind:"mock"})),
+  ].filter(t => (!t.category || t.category === "chapter") && !listed?.has(t.kind+"/"+t.id));
+  return <>{items.map(item=>{
+    const locked = item.access?.mode !== "full";
+    return <Pressable key={item.kind+item.id} accessibilityRole="button"
+      onPress={()=>locked ? router.push("/premium-explore") : router.push({pathname:"/quiz/[id]",params:{id:item.id,kind:item.kind}})}
+      style={{marginVertical:12,backgroundColor:colors.surfaceTint,borderRadius:18,borderWidth:1,borderColor:colors.border,
+        flexDirection:"row",alignItems:"center",gap:12,padding:16}}>
+      <Ionicons name="clipboard-outline" color={colors.accentStrong} size={24}/>
+      <View style={{flex:1,gap:4}}>
+        <Text style={{color:colors.accentStrong,fontWeight:"700"}}>Chapter test</Text>
+        <Text style={{fontWeight:"600",fontSize:16,color:colors.textPrimary}}>{item.title}</Text>
+        {locked && <Text style={{color:colors.textSecondary}}>View plans</Text>}
+      </View>
+      <Ionicons name={locked?"lock-closed-outline":"chevron-forward"} size={19} color={colors.textSecondary}/>
+    </Pressable>;
+  })}</>;
+}
+export default VideoChapterTest;

@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { signOut } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { useAuth } from "@/auth/AuthProvider";
+import { useTheme } from "@/theme/ThemeProvider";
+
+type Props = { visible:boolean; onClose:()=>void; onSuccess:()=>void };
+
+export default function GuestEmailModal({visible,onClose,onSuccess}:Props) {
+  const {colors:c} = useTheme();
+  const {continueAsGuest} = useAuth();
+  const [email,setEmail] = useState("");
+  const [sent,setSent] = useState(false);
+  const [code,setCode] = useState("");
+  const [remaining,setRemaining] = useState(0);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const pending = useRef(false);
+  const input = useRef<TextInput>(null);
+  useEffect(()=>{
+    if (!visible) { setSent(false); setCode(""); setError(""); }
+  },[visible]);
+  useEffect(()=>{
+    if (!remaining) return;
+    const timer=setTimeout(()=>setRemaining(n=>Math.max(n-1,0)),1000);
+    return ()=>clearTimeout(timer);
+  },[remaining]);
+  async function close(){
+    if (pending.current) return;
+    if (auth.currentUser?.isAnonymous) await signOut(auth).catch(()=>undefined);
+    onClose();
+  }
+  async function submit(digits?:string){
+    if (pending.current) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+      setError("Enter a valid email."); return;
+    }
+    pending.current=true;
+    setBusy(true); setError("");
+    try {
+      await continueAsGuest(email.trim(),digits);
+      if (digits) { onSuccess(); return; }
+      setCode(""); setSent(true); setRemaining(60);
+    } catch (err) {
+      const message=err instanceof Error ? err.message : "";
+      setError(message.includes("Incorrect or expired") ? "Incorrect or expired code." :
+        message.includes("Please wait") ? "Please wait before requesting another code." :
+        message.includes("Update Urologics") ? message :
+        digits ? "Couldn’t verify. Try again." : "Couldn’t send a code. Try again.");
+      setCode("");
+    } finally {
+      pending.current=false; setBusy(false);
+    }
+  }
+  const tap={minHeight:46,justifyContent:"center" as const};
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={close} onShow={()=>input.current?.focus()}>
+    <KeyboardAvoidingView style={{flex:1,backgroundColor:"rgba(0,0,0,0.48)"}} behavior={Platform.OS==="ios"?"padding":"height"}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:"center",padding:22}}>
+        <View style={{padding:20,borderRadius:24,backgroundColor:c.surface,gap:12}}>
+          <View style={{flexDirection:"row",alignItems:"center"}}>
+            <Text accessibilityRole="header" style={{flex:1,fontSize:21,fontWeight:"700",color:c.textPrimary}}>{sent?"Enter code":"Your email"}</Text>
+            <Pressable accessibilityLabel="Close" accessibilityRole="button" disabled={busy} onPress={close} style={{...tap,width:44,alignItems:"center"}}>
+              <Ionicons name="close" size={22} color={c.textSecondary}/>
+            </Pressable>
+          </View>
+          {sent && <Text style={{fontSize:15,color:c.textSecondary}}>{email.trim()}</Text>}
+          <TextInput key={sent?"code":"email"} ref={input} autoFocus accessibilityLabel={sent?"Six-digit code":"Email address"}
+            placeholder={sent?"000000":"Email address"} placeholderTextColor={c.textSecondary}
+            keyboardType={sent?"number-pad":"email-address"} autoCapitalize="none" autoCorrect={false}
+            textContentType={sent?"oneTimeCode":"emailAddress"} autoComplete={sent?"one-time-code":"email"}
+            maxLength={sent?6:254} value={sent?code:email}
+            onChangeText={text=>{
+              if(pending.current) return;
+              setError("");
+              if(!sent) {setEmail(text);return;}
+              const digits=text.replace(/[^0-9]/g,"");
+              setCode(digits);
+              if(digits.length===6) void submit(digits);
+            }}
+            onSubmitEditing={()=>{if(!sent) void submit();}}
+            style={{minHeight:52,borderWidth:1,borderColor:c.border,backgroundColor:c.background,borderRadius:14,
+              paddingHorizontal:14,color:c.textPrimary,fontSize:sent?23:16,letterSpacing:sent?7:0,textAlign:sent?"center":"left"}}/>
+          {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color:c.textPrimary}}>{error}</Text>}
+          {busy ? <ActivityIndicator accessibilityLabel={sent?"Verifying":"Sending code"} color={c.accentStrong} style={{height:48}}/> :
+            sent ? <View style={{flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap"}}>
+              <Pressable accessibilityRole="button" style={tap} onPress={()=>{setCode("");setError("");setSent(false);}}>
+                <Text style={{color:c.accentStrong}}>Change email</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={tap} disabled={!!remaining} onPress={()=>submit()}>
+                <Text style={{color:remaining?c.textSecondary:c.accentStrong}}>{remaining?"Resend in "+remaining+"s":"Resend code"}</Text>
+              </Pressable>
+            </View> : <Pressable accessibilityRole="button" style={{...tap,alignItems:"center",borderRadius:14,backgroundColor:c.accentSoft}} onPress={()=>submit()}>
+              <Text style={{fontSize:16,fontWeight:"700",color:c.accentStrong}}>Send code</Text>
+            </Pressable>}
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </Modal>;
+}

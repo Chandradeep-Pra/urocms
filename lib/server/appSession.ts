@@ -62,7 +62,7 @@ function createTransientGuestSession(decoded: DecodedIdToken) {
   } satisfies AppUserSession;
 }
 
-export async function requireAppUser(req: NextRequest, options: { allowUnverifiedEmail?: boolean } = {}) {
+export async function requireAppUser(req: NextRequest, options: { allowUnverifiedEmail?: boolean; requireVerifiedEmail?: boolean } = {}) {
   const authHeader = req.headers.get("authorization");
 
   if (!authHeader?.startsWith("Bearer ")) {
@@ -74,6 +74,10 @@ export async function requireAppUser(req: NextRequest, options: { allowUnverifie
   try {
     const token = authHeader.split("Bearer ")[1];
     const decoded = await getAdminAuth().verifyIdToken(token);
+    if (options.requireVerifiedEmail && (!decoded.email || decoded.email_verified !== true ||
+        decoded.firebase.sign_in_provider === "anonymous")) {
+      return {response: NextResponse.json({error:"Verify your email before completing your profile."}, {status:403})};
+    }
     const unverifiedEmail = decoded.firebase.sign_in_provider !== "anonymous"
       && Boolean(decoded.email) && decoded.email_verified !== true;
     if (unverifiedEmail) {
