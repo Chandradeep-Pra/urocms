@@ -163,6 +163,14 @@ export default function AppleMarketplace()`);
   }
   replace("import ", 'import { useLocalSearchParams } from "expo-router";\nimport ');
 });
+// Upgrade both fresh installations and worktrees with the previous installer marker.
+const providerFile = "auth/AuthProvider.tsx";
+const provider = changes.get(providerFile) ?? read(providerFile);
+const upgraded = provider.replaceAll('buildApiUrl("/api/guest")','buildApiUrl("/api/v2/guest")');
+if (upgraded.split('buildApiUrl("/api/v2/guest")').length !== 3) {
+  throw Error("Review guest send/verify and credential linking in "+providerFile);
+}
+if (upgraded !== provider) changes.set(providerFile,upgraded);
 if (process.argv.includes("--apply")) {
   for(const [file,source] of changes) fs.writeFileSync(file,source);
   console.log("Updated",changes.size,"files",root);

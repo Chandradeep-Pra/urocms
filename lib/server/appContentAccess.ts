@@ -871,6 +871,14 @@ export async function buildAppContentAccessContext(user: AppUserSession) {
   return {
     user,
     courses: visibleCourses,
+    videoTestKeys(videoId: string, sectionId: string) {
+      const keys = courses.flatMap(course => {
+        if (!courseMatchesVideo(course, videoId, sectionId) || !getCourseAccess(course).allowed) return [];
+        return course.videoTests.filter((pair: CourseRecord["videoTests"][number]) => pair.videoId === videoId)
+          .map((pair: CourseRecord["videoTests"][number]) => pair.testKey);
+      });
+      return [...new Set<string>(keys)];
+    },
     planAccess,
     entitlements,
     fullCourseIds,

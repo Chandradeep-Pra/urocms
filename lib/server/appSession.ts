@@ -104,6 +104,9 @@ export async function requireAppUser(req: NextRequest, options: { allowUnverifie
     // Migrated identities already have a canonical pointer. Normal reads must
     // not run duplicate-account reconciliation or rewrite the profile.
     const existing = userDoc.data();
+    if (isAnonymousWithoutEmail && existing?.tier === "guest" && existing.legacyGuestEmail && !existing.email) {
+      return { user: { ...createTransientGuestSession(decoded), email: normalizeEmail(existing.legacyGuestEmail) } };
+    }
     const canonicalId = typeof existing?.canonicalUserId === "string" ? existing.canonicalUserId : "";
     const sameEmail = normalizeEmail(existing?.email) === normalizeEmail(decoded.email);
     let resolved: { uid: string; userData: FirebaseFirestore.DocumentData | undefined } | undefined;
