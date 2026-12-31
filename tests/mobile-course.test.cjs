@@ -162,7 +162,7 @@ function renderScreen(name,props,{dark=false,enrolled=false,assignment=true,lock
       useMocksQuery:()=>({}),useQuizzesQuery:()=>({data:{quizzes:[{id:"test",title:"Stone quiz",access:{mode:locked?"locked":"full"}}]}}),
     },
     "@tanstack/react-query":{useQuery:({queryKey})=>({data:queryKey[0]==="course-progress"?{items:[{videoId:"v",completed:true}]}:{
-      enrolled,classes:[],plan:{name:"Elite"},testimonials:[{name:"Student",id:"1",quote:"Very good"}],included:[{icon:"Course",text:"Lectures"}],
+      enrolled,classes:[],plans:[{id:"one",name:"Elite",note:"Video Lectures"},{id:"two",name:"Core",note:"Tests only"}],testimonials:[{name:"Student",id:"1",quote:"Very good"}],included:[{icon:"Course",text:"Lectures"}],
     }})},
   };
   const Screen=load("scripts/mobile-course/"+name+".tsx.txt",mocks).default;
@@ -174,7 +174,7 @@ test("course screens separate learning and marketing in both themes",()=>{
     const html=renderScreen("CourseOverview",{course:{id:"c",title:"SBA",description:"About SBA",sections:[{id:"s",title:"Lessons",contentType:"videos"}]},
       resolve:()=>[{kind:"video",id:"v",title:"Stones"}], enrolled},{dark,enrolled});
     for(const text of ["100%","Today’s class","Stones"]) assert.equal(html.includes(text),enrolled);
-    for(const text of ["See all plans","Elite","Very good","About SBA","Lectures"]) assert.equal(html.includes(text),!enrolled);
+    for(const text of ["See all plans","Elite","Video Lectures","Tests only","Very good","About SBA","Lectures"]) assert.equal(html.includes(text),!enrolled);
   }
 });
 
@@ -185,4 +185,32 @@ test("chapter test is scoped to its video and course, with locked state",()=>{
   assert.equal(card("c","v",{assignment:false}),"");
   assert.match(card("c","v"),/Stone quiz/);
   assert.match(card(undefined,"v",{locked:true}),/View plans/);
+});
+
+test("v2 requires an OTP before guest creation and proof before linking",async()=>{
+  let created=0,linked=0,proof=false;
+  const token={uid:"u",firebase:{sign_in_provider:"anonymous"}};
+  const service=load("lib/server/guestApi.ts",{
+    "next/server":{NextResponse:{json:(body,init)=>({body,status:init?.status??200})}},
+    "@/lib/firebaseAdmin":{getAdminAuth:()=>({verifyIdToken:async()=>token,updateUser:async()=>{linked++}})},
+    "@/lib/server/appOnboardingService":{ensureGuestAppUser:async()=>{created++;return {id:"u",tier:"guest"}}},
+    "@/lib/server/userIdentity":{normalizeEmail:e=>e},
+    "@/lib/server/guestVerification":{requestGuestCode:async()=>true,verifyGuestCode:async(_,__,code)=>code==="123456",
+      consumeGuestProof:async()=>proof},
+  });
+  const route=load("app/api/v2/guest/route.ts",{"@/lib/server/guestApi":service});
+  const email="test@example.org";
+  const call=(fields)=>route.POST({headers:new Headers({authorization:"Bearer fixture"}),json:async()=>({email,...fields})});
+  assert.equal((await call({})).status,403);
+  assert.equal((await call({action:"send"})).body.sent,true);
+  assert.equal((await call({action:"verify",code:"111111"})).status,403);
+  assert.equal(created,0);
+  assert.equal((await call({action:"verify",code:"123456"})).body.success,true);
+  assert.equal(created,1);
+  token.email=email;token.firebase.sign_in_provider="password";
+  assert.equal((await call({action:"linked"})).status,403);
+  assert.equal(linked,0);
+  proof=true;
+  assert.equal((await call({action:"linked"})).status,200);
+  assert.equal(linked,1);
 });

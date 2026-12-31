@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { requireAppUser } from "@/lib/server/appSession";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
-import { readDetails } from "@/lib/courseDetails";
+import { readDetails, eligiblePlans } from "@/lib/courseDetails";
 import { timetable } from "@/lib/liveClasses";
 
 const json = (data: unknown, status = 200) =>
@@ -19,20 +19,20 @@ export async function GET(req: NextRequest, {params}: {params: Promise<{id:strin
     const db = getAdminDb();
     const [doc,schedule] = await db.getAll(db.collection("courses").doc(id), db.collection("courseSchedules").doc(id));
     if (!doc.get("showOnApp")) return json({error:"Course unavailable."},404);
-    const {banner, included, planId, testimonialIds} = readDetails(doc.data() ?? {});
+    const {banner, included, plans:links, testimonialIds} = readDetails(doc.data() ?? {});
     const enrolled = context.getCourseAccess(course).allowed;
     const {upcoming} = timetable(schedule.data()?.classes ?? []);
     // This public-facing agenda never includes meeting URLs. Live join uses the member endpoint.
     const classes = upcoming.map(({id,name,startsAt,endsAt}) => ({id,name,startsAt,endsAt}));
     if (enrolled) return json({banner, enrolled, classes});
-    const [plan, reviews] = await Promise.all([
-      planId ? db.collection("pricingPlans").doc(planId).get() : null,
+    const [docs, reviews] = await Promise.all([
+      links.length ? db.getAll(...links.map(link=>db.collection("pricingPlans").doc(link.id))) : [],
       testimonialIds.length ? db.getAll(...testimonialIds.map(key => db.collection("testimonials").doc(key))) : [],
     ]);
-    const featured = plan?.exists && plan.get("isActive") === true && plan.get("accessScopes.courseIds")?.includes(id);
+    const plans = eligiblePlans(links,id,docs);
     return json({
       banner, included, enrolled, classes,
-      plan: featured ? {id:plan.id,name:plan.get("name"),description:plan.get("description") || ""} : null,
+      plans, plan: plans[0] ?? null,
       testimonials: reviews.filter(d => d.get("isActive") === true).map(d => ({
         id:d.id, name:d.get("candidateName") || d.get("title"), role:d.get("candidateRole") || "",
         quote:d.get("quote") || "", youtubeId:d.get("youtubeId") || "",

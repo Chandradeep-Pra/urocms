@@ -23,8 +23,15 @@ for (const file of ["CourseOverview","VideoChapterTest"]) {
   if (file==="CourseOverview" && !android) {
     source = 'import { FeaturedPrice } from "@/components/marketplace/AppleMarketplace";\n'+source.replace("{/* storefront */}", "<FeaturedPrice id={plan.id}/>");
   }
-  if (fs.existsSync(target) && read(target) !== source.replace(/\r\n/g,"\n")) throw Error("Existing "+target);
-  if (!fs.existsSync(target)) changes.set(target,source);
+  const previous=fs.existsSync(target)?read(target):null;
+  if(previous===source.replace(/\r\n/g,"\n"))continue;
+  if(previous!==null){
+    // Only upgrade the exact previously installed template, preserving any local edits.
+    const legacy=android?"00f88d359041cb0e1ee9155c063eaadf401800d4807eff4ecfff9084a0d868cc":"375be836c733a16ce50403c45d310c139db7ff6a887af1a2e02f55c70749424b";
+    if(file!=="CourseOverview" || require("node:crypto").createHash("sha256").update(previous).digest("hex")!==legacy)
+      throw Error("Existing changes in "+target);
+  }
+  changes.set(target,source);
 }
 edit("auth/AuthProvider.tsx", replace => {
   replace("continueAsGuest: (email: string)", "continueAsGuest: (email: string, code?: string)");

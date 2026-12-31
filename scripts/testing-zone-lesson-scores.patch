@@ -1,0 +1,529 @@
+diff --git a/components/SavedItems.tsx b/components/SavedItems.tsx
+new file mode 100644
+--- /dev/null
++++ b/components/SavedItems.tsx
+@@ -0,0 +1,53 @@
++"use client";
++
++import {Bookmark} from "lucide-react";
++import {useMutation,useQuery,useQueryClient} from "@tanstack/react-query";
++import toast from "react-hot-toast";
++import {useAuth} from "@/components/auth/AuthProvider";
++import {accountQueryKey,readUrologicsJson} from "@/lib/client/urologicsQuery";
++import {appPath} from "@/lib/app-path";
++import {getStoredAuth,refreshStoredAuth} from "@/lib/urologics-auth";
++
++export const labels = {video:"Video","quiz-question":"Quiz Question","mock-question":"Mock Question","viva-case":"AI Viva"};
++export type Saved = {id:string;type:keyof typeof labels;targetId:string;parentId?:string;title:string};
++export const base="/api/urologics/learning/";
++const path=base+"me/bookmarks";
++
++export function useSaved(){
++  const {user,loading}=useAuth();
++  return useQuery({queryKey:accountQueryKey(user?.uid,path),enabled:!!user && !loading,
++    staleTime:30000,queryFn:({signal})=>readUrologicsJson<{items:Saved[]}>(path,user,signal)});
++}
++
++export function SaveItem({type,targetId,title,parentId}:Omit<Saved,"id">){
++  const {user}=useAuth();
++  const items=useSaved();
++  const client=useQueryClient();
++  const saved=items.data?.items.find(i=>i.type===type && i.targetId===targetId);
++  const change=useMutation({
++    mutationFn:async()=>{
++      if(!user) throw Error();
++      const stored=getStoredAuth();
++      let account=stored?.uid===user.uid?stored:user;
++      if(account.expiresAt<=Date.now()+60000) account=await refreshStoredAuth(account);
++      const send=()=>fetch(appPath(base+"bookmarks"+(saved?"/"+encodeURIComponent(saved.id):"")),{
++        method:saved?"DELETE":"POST",
++        headers:{Authorization:"Bearer "+account.idToken,"Content-Type":"application/json"},
++        body:saved?undefined:JSON.stringify({type,targetId,title,parentId}),
++      });
++      let res=await send();
++      if(res.status===401){account=await refreshStoredAuth(account);res=await send()}
++      if(!res.ok) throw Error();
++    },
++    onSuccess:()=>client.invalidateQueries({queryKey:accountQueryKey(user?.uid,path)}),
++    onError:()=>toast.error("Could not update bookmark"),
++  });
++  if(!user) return null;
++  return <button type="button" disabled={items.isPending || change.isPending}
++    aria-label={(saved?"Remove bookmark: ":"Bookmark: ")+(title || labels[type])} aria-pressed={!!saved}
++    onKeyDown={e=>e.stopPropagation()}
++    onClick={e=>{e.stopPropagation();if(items.isError) void items.refetch();else change.mutate()}}
++    className="inline-grid size-10 shrink-0 place-items-center rounded-full text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] disabled:opacity-50">
++    <Bookmark size={18} fill={saved?"currentColor":"none"}/>
++  </button>;
++}
+diff --git a/lib/learning.ts b/lib/learning.ts
+--- a/lib/learning.ts
++++ b/lib/learning.ts
+@@ -7,7 +7,7 @@
+ 
+ export function assessments(mocks:Mock[],quizzes:Quiz[]) {
+   const linked = new Set(mocks.map(m=>m.quizId || m.quiz?.id || m.id));
+-  const standalone = quizzes.filter(q=>q.type==="chapter" && !linked.has(q.id) && q.access?.allowed)
++  const standalone = quizzes.filter(q=>(q.type==="chapter" || groupOf(q)==="chapter") && !linked.has(q.id) && q.access?.allowed)
+     .map(q=>({...q,standalone:true,questionCount:q.questionIds?.length}));
+   return [...mocks,...standalone];
+ }
+diff --git a/tests/course-assessments.test.cjs b/tests/course-assessments.test.cjs
+--- a/tests/course-assessments.test.cjs
++++ b/tests/course-assessments.test.cjs
+@@ -31,16 +31,60 @@
+ test("Tests precedes Certificates and selected lesson controls which card appears",()=>{
+   const React=require("react");
+   const {renderToStaticMarkup}=require("react-dom/server");
++  let score=null, events=[];
+   let keys=["quizzes/q"];
+   const component=load("components/courses/LessonTests.tsx",{
+     "@/lib/learning":learning,"@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"abc"}})},
+-    "@/lib/client/urologicsQuery":{accountQueryKey:(_,p)=>p},
+-    "@tanstack/react-query":{useQuery:({queryKey})=>({data:queryKey==="lesson-assessments"?{events:[],questions:[q]}:{tests:keys}})},
++    "@/lib/client/urologicsQuery":{accountQueryKey:(_,p)=>["urologics","abc",p]},
++    "@tanstack/react-query":{useQuery:({queryKey:[,,queryKey]})=>({data:queryKey==="lesson-assessments"?{events,questions:[q]}:queryKey.includes("lesson-score")?{score,total:10}:{tests:keys}})},
+     "next/link":{default:"a"},
+   }).default;
+   const show=()=>renderToStaticMarkup(React.createElement(component,{videoId:"v"},"Original certificate"));
+   assert.match(show(),/Tests.*Certificates.*practice\/q.*Stones/);
++  assert.doesNotMatch(show(),/Reattempt/);
++  score=0;
++  assert.match(show(),/Last score 0%.*Reattempt/);
++  events=[{...event,hasAttempted:true,userAttempt:{score:3}}];
++  score=8;
++  assert.match(show(),/scheduled\/result.*Last score 8\/10.*Review answers.*scheduled\/rules.*Reattempt/);
+   keys=[];
+   assert.match(show(),/Original certificate/);
+   assert.doesNotMatch(show(),/Stones/);
+ });
++
++test("locked details stay visible only within the same account and folder",()=>{
++  const React=require("react");
++  const {renderToStaticMarkup}=require("react-dom/server");
++  let opts;
++  const lesson=load("components/courses/LessonTests.tsx",{
++    "@/lib/learning":learning,"@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"a"}})},
++    "@/lib/client/urologicsQuery":{accountQueryKey:(uid,p)=>["urologics",uid,p]},
++    "@tanstack/react-query":{useQuery:o=>{opts=o;return {data:{course:{title:"Course"}}}}},
++    "next/link":{default:"a"},
++  });
++  const panel=load("components/courses/LockedVideoAccessPanel.tsx",{"./LessonTests":lesson,"next/link":{default:"a"}}).default;
++  const html=renderToStaticMarkup(React.createElement(panel,{video:{id:"v",sectionId:"s",description:"Imported from Google Drive into A"}}));
++  assert.doesNotMatch(html,/About the course|Imported from/);
++  const prior={course:{title:"Previous"}};
++  const reuse=(uid,s)=>opts.placeholderData(prior,{queryKey:["urologics",uid,"old",s]});
++  assert.equal(reuse("a","s"),prior);
++  assert.equal(reuse("b","s"),undefined);
++  assert.equal(reuse("a","other"),undefined);
++});
++
++test("My Space renders two upcoming classes and the saved video deep link",()=>{
++  const React=require("react");
++  const {renderToStaticMarkup}=require("react-dom/server");
++  const classes=[1,2,3].map(id=>({id,name:"Class "+id,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+60000).toISOString(),zoomUrl:"https://zoom.us/j/123"}));
++  const page=load("app/my-space/page.tsx",{
++    "next/link":{default:"a"},"@/components/brand/UrologicsHeader":{default:()=>null},
++    "@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"a"}})},
++    "@/components/SavedItems":{base:"/",labels:{video:"Video"},SaveItem:()=>null,useSaved:()=>({data:{items:[{id:"b",type:"video",targetId:"v",title:"RCC"}]}})},
++    "@/lib/course-navigation":{courseSlug:()=>"section"},
++    "@/lib/client/urologicsQuery":{accountQueryKey:(_,p)=>p},
++    "@tanstack/react-query":{useQuery:({queryKey})=>({data:queryKey.includes("classes")?{classes}:{sections:[{videos:[{id:"v"}]}]}})},
++  }).default;
++  const html=renderToStaticMarkup(React.createElement(page));
++  assert.match(html,/View all.*Class 1.*Join now.*Class 2.*section\?lesson=v.*RCC/);
++  assert.doesNotMatch(html,/Class 3/);
++});
+diff --git a/app/my-space/page.tsx b/app/my-space/page.tsx
+new file mode 100644
+--- /dev/null
++++ b/app/my-space/page.tsx
+@@ -0,0 +1,127 @@
++"use client";
++
++import {useState} from "react";
++import Link from "next/link";
++import {useQuery} from "@tanstack/react-query";
++import {CalendarDays, CircleHelp, ClipboardList, PlayCircle, Sparkles} from "lucide-react";
++import {useAuth} from "@/components/auth/AuthProvider";
++import UrologicsHeader from "@/components/brand/UrologicsHeader";
++import {base,labels,SaveItem,useSaved,type Saved} from "@/components/SavedItems";
++import {accountQueryKey,readUrologicsJson} from "@/lib/client/urologicsQuery";
++import type {VideoLibraryResponse} from "@/components/courses/types";
++import {courseSlug} from "@/lib/course-navigation";
++
++type Session={id:string;courseId:string;batchName:string;name:string;startsAt:string;endsAt:string;zoomUrl?:string};
++type Question={id?:string;question_number?:number;question?:string;questionText?:string;options?:string[];correctAnswer?:number;correct_answer?:string;image?:string;questionImage?:string;solution?:{explanation?:string}[]};
++const icons={video:PlayCircle,"quiz-question":CircleHelp,"mock-question":ClipboardList,"viva-case":Sparkles};
++const subtle="text-sm text-[var(--text-secondary)]";
++const accent="text-sm font-semibold text-[var(--accent-strong)]";
++const clock=(date:Date)=>date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
++
++function useResource<T>(path:string,enabled=true,interval?:number){
++  const {user,loading}=useAuth();
++  return useQuery({queryKey:accountQueryKey(user?.uid,path),enabled:enabled && !!user && !loading,
++    queryFn:({signal})=>readUrologicsJson<T>(path,user,signal),refetchInterval:interval,refetchOnMount:"always"});
++}
++
++function Schedule(){
++  const [all,setAll]=useState(false);
++  const query=useResource<{classes:Session[]}>(base+"me/live-classes",true,60000);
++  const now=new Date();
++  const rows=query.data?.classes.filter(c=>Date.parse(c.endsAt)>now.getTime()) ?? [];
++  if(query.isError) return <button className={accent} onClick={()=>void query.refetch()}>Retry schedule</button>;
++  if(query.isPending) return <div aria-label="Loading classes" role="status" className="h-24 animate-pulse rounded-3xl bg-[var(--accent-soft)]"/>;
++  if(!rows.length) return null;
++  return <section className="rounded-3xl border border-[var(--border)] bg-[var(--accent-soft)] px-4 pt-4 sm:px-6">
++    <div className="flex items-center gap-2 pb-3">
++      <CalendarDays size={19}/><h2 className="font-semibold">Upcoming Classes</h2>
++      {rows.length>2 && <button className={"ml-auto "+accent} aria-expanded={all} onClick={()=>setAll(!all)}>{all?"Show less":"View all"}</button>}
++    </div>
++    {(all?rows:rows.slice(0,2)).map(c=>{
++      const start=new Date(c.startsAt),end=new Date(c.endsAt);
++      const live=start<=now, today=start.toDateString()===now.toDateString();
++      const join=(live || today) && c.zoomUrl?.startsWith("https://");
++      return <div key={c.courseId+":"+c.id} className="flex items-center gap-3 border-t border-[var(--border)] py-4 sm:gap-5">
++        <div className="w-16 shrink-0 rounded-2xl bg-[var(--surface)] py-2 text-center text-xs">
++          <div className={accent}>{live?"Live":today?"Today":start.toLocaleDateString(undefined,{weekday:"short"})}</div>
++          {start.toLocaleDateString(undefined,{month:"short",day:"numeric"})}
++        </div>
++        <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
++          <div className="min-w-0 flex-1"><h3 className="font-semibold">{c.name}</h3><p className={subtle}>{c.batchName}</p></div>
++          <time className={subtle}>{clock(start)} &ndash; {clock(end)}</time>
++        </div>
++        {join ? <a href={c.zoomUrl} target="_blank" rel="noopener noreferrer" className="rounded-full bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-text)]">Join now</a>
++          : <button disabled className="rounded-full bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold opacity-50">Join now</button>}
++      </div>;
++    })}
++  </section>;
++}
++
++function Revision({item}:{item:Saved}){
++  const mock=item.type==="mock-question";
++  const path=base+(mock?"mocks/":"quizzes/")+encodeURIComponent(item.parentId || "");
++  const query=useResource<{mock?:{questions:Question[]};quiz?:{questions:Question[]}}>(path,!!item.parentId);
++  const rows=(query.data?.mock ?? query.data?.quiz)?.questions ?? [];
++  const q=rows.find(x=>x.id===item.targetId) ?? rows.find((x,i)=>item.parentId+"-"+(x.question_number ?? i+1)===item.targetId);
++  if(query.isError) return <button className={accent} onClick={()=>void query.refetch()}>Retry question</button>;
++  if(!q) return <p className={subtle}>{item.parentId && query.isPending?"Loading…":"Question unavailable"}</p>;
++  const image=q.image || q.questionImage;
++  return <div className="space-y-2 border-t border-[var(--border)] py-4">
++    <p>{q.question || q.questionText}</p>
++    {image && <img src={image} alt="Question" className="max-h-64 rounded-xl"/>}
++    {q.options?.map((option,i)=>{
++      const letter=String.fromCharCode(65+i);
++      const correct=mock?q.correctAnswer===i:q.correct_answer===letter;
++      return <p key={i} className={correct?accent:subtle}>{letter}. {option}{correct?" ✓":""}</p>;
++    })}
++    {q.solution?.map((s,i)=><p key={i} className={subtle}>{s.explanation}</p>)}
++  </div>;
++}
++
++function Content(){
++  const [filter,setFilter]=useState("All");
++  const [open,setOpen]=useState("");
++  const saved=useSaved();
++  const items=(saved.data?.items ?? []).filter(i=>Object.hasOwn(labels,i.type) && (filter==="All" || i.type===filter));
++  const library=useResource<VideoLibraryResponse>("/api/urologics/videos/library",items.some(i=>i.type==="video"));
++  return <>
++    <div className="flex gap-2 overflow-x-auto" aria-label="Bookmark filters">
++      {Object.entries({All:"All",...labels}).map(([key,label])=><button key={key} aria-pressed={filter===key}
++        onClick={()=>setFilter(key)} className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--accent-text)]">{label}</button>)}
++    </div>
++    <Schedule/>
++    {saved.isError?<button className={accent} onClick={()=>void saved.refetch()}>Retry bookmarks</button>:saved.isPending?<p role="status">Loading…</p>:!items.length?<p className={subtle}>No bookmarks</p>:null}
++    <div className="space-y-3">
++      {items.map(item=>{
++        const Icon=icons[item.type];
++        const section=item.type==="video"?library.data?.sections?.find(s=>s.videos.some(v=>v.id===item.targetId)):undefined;
++        const id=encodeURIComponent(item.targetId);
++        const href=section?"/courses/"+encodeURIComponent(courseSlug(section))+"?lesson="+id:item.type==="viva-case"?"/ai-viva/session/"+id+"?mode=calm":null;
++        const summary=<><span className="line-clamp-2 font-semibold">{item.title || labels[item.type]}</span><span className={subtle}>{labels[item.type]}</span></>;
++        return <article key={item.id} className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-4">
++          <div className="flex items-center gap-4 py-4">
++            <span className="rounded-2xl bg-[var(--accent-soft)] p-3 text-[var(--accent-strong)]"><Icon size={21}/></span>
++            {href?<Link href={href} className="min-w-0 flex-1">{summary}</Link>:item.type==="video"?
++              <div className="min-w-0 flex-1">{summary}{!library.isPending && <span className={subtle}> · Unavailable</span>}</div>:
++              <button className="min-w-0 flex-1 text-left" aria-expanded={open===item.id} onClick={()=>setOpen(open===item.id?"":item.id)}>{summary}</button>}
++            <SaveItem {...item}/>
++          </div>
++          {open===item.id && <Revision item={item}/>}
++        </article>;
++      })}
++    </div>
++  </>;
++}
++
++export default function MySpace(){
++  const {user,loading}=useAuth();
++  return <main className="urologics-shell min-h-screen text-[var(--text-primary)]">
++    <div className="mobile-native-page mx-auto w-full max-w-[1480px] md:p-3">
++      <UrologicsHeader current="My Space" product="My Space" tag=""/>
++      <div className="mx-auto max-w-4xl space-y-5 px-4 py-7">
++        <h1 className="text-3xl font-semibold tracking-tight">My Space</h1>
++        {loading?null:user?<Content key={user.uid}/>:<Link href="/login" className={accent}>Sign in</Link>}
++      </div>
++    </div>
++  </main>;
++}
+diff --git a/components/brand/UrologicsNav.tsx b/components/brand/UrologicsNav.tsx
+--- a/components/brand/UrologicsNav.tsx
++++ b/components/brand/UrologicsNav.tsx
+@@ -5,6 +5,7 @@
+ export const NAV_ITEMS = [
+   { href: "/", label: "Overview" },
+   { href: "/courses", label: "Courses" },
++  { href: "/my-space", label: "My Space" },
+   { href: "/ai-viva/cases", label: "AI Viva" },
+   { href: "/mocks", label: "Mocks" },
+   { href: "/plans", label: "Plans" },
+diff --git a/components/courses/CoursePage.tsx b/components/courses/CoursePage.tsx
+--- a/components/courses/CoursePage.tsx
++++ b/components/courses/CoursePage.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { SaveItem } from "@/components/SavedItems";
+ import { useCallback, useMemo, useState } from "react";
+ import Link from "next/link";
+ import { useRouter, useSearchParams } from "next/navigation";
+@@ -49,6 +50,7 @@
+         {selected && <div className="px-1 pb-5 pt-4 sm:pt-5">
+           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]"><span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--surface-muted)] px-2 py-1.5"><Video size={13} />Video lesson</span><span>Lesson {section.videos.indexOf(selected) + 1} of {section.videos.length}</span>{progress.get(selected.id)?.completed && <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2.5 py-1.5 font-semibold text-[var(--accent-strong)]"><Check size={13} />Completed</span>}</div>
+           <h1 className="mt-3 text-xl font-semibold leading-snug tracking-tight sm:text-2xl">{selected.title}</h1>
++                  <SaveItem type="video" targetId={selected.id} title={selected.title} />
+         </div>}
+         <button type="button" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} className="mb-5 flex min-h-12 w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-semibold lg:hidden"><ListVideo size={18} className="text-[var(--accent-strong)]" />Lesson contents<span className="ml-auto text-xs font-normal text-[var(--text-secondary)]">{history.isError || (!!user && history.isPending) ? "—" : completed} / {section.videos.length}</span><ChevronRight size={16} /></button>
+         {selected && isUnlocked(selected) && user ? <LessonTests key={selected.id} videoId={selected.id}>
+diff --git a/components/courses/CourseSidebar.tsx b/components/courses/CourseSidebar.tsx
+--- a/components/courses/CourseSidebar.tsx
++++ b/components/courses/CourseSidebar.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useState } from "react";
+-import { LockKeyhole, Search, Video } from "lucide-react";
++import { FileText, LockKeyhole, Search, Video } from "lucide-react";
+ import type { VideoItem, VideoSection } from "./types";
+ import { isUnlocked } from "./videoUtils";
+ import { lessonPercent, type LessonProgress } from "./courseProgress";
+@@ -31,7 +31,11 @@
+         const status = progress.get(video.id);
+         return <button key={video.id} type="button" onClick={() => onVideoClick(video)} aria-current={selected ? "true" : undefined} className={`flex w-full items-start gap-3 border-b border-l-[3px] border-b-[var(--border)] px-4 py-4 text-left transition-colors ${selected ? "border-l-[var(--accent)] bg-[var(--accent-soft)]" : "border-l-transparent hover:bg-[var(--surface-muted)]"}`}>
+           <ProgressRing progress={status} selected={selected} />
+-          <span className="min-w-0 flex-1"><span className={`block text-sm leading-5 ${selected ? "font-semibold" : "font-medium"}`}>{video.title}</span><span className="mt-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">{!isUnlocked(video) ? <LockKeyhole size={13} aria-hidden="true" /> : <Video size={13} aria-hidden="true" />}{playingId === video.id ? "Opening..." : !isUnlocked(video) ? "Locked lesson" : status?.completed ? "Completed" : lessonPercent(status) > 0 ? `${Math.round(lessonPercent(status))}% watched` : "Not started"}{selected && playingId !== video.id && <span className="ml-auto text-[var(--accent-strong)]">Selected</span>}</span></span>
++          <span className="min-w-0 flex-1"><span className={`block text-sm leading-5 ${selected ? "font-semibold" : "font-medium"}`}>{video.title}</span><span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">{!isUnlocked(video) ? <LockKeyhole size={13} aria-hidden="true" /> : <Video size={13} aria-hidden="true" />}{playingId === video.id ? "Opening..." : !isUnlocked(video) ? "Locked lesson" : status?.completed ? "Completed" : lessonPercent(status) > 0 ? `${Math.round(lessonPercent(status))}% watched` : "Not started"}{isUnlocked(video) && !!video.testCount && (
++            <span className="ml-1 inline-flex items-center gap-1 whitespace-nowrap">
++              <FileText size={13} aria-hidden="true" />{video.testCount} {video.testCount===1?"test":"tests"}
++            </span>
++          )}{selected && playingId !== video.id && <span className="ml-auto text-[var(--accent-strong)]">Selected</span>}</span></span>
+         </button>;
+       })}
+       {!videos.length && <p className="p-5 text-sm text-[var(--text-secondary)]">{query ? "No lessons match your search." : "No lessons in this course yet."}</p>}
+diff --git a/components/courses/LessonTests.tsx b/components/courses/LessonTests.tsx
+--- a/components/courses/LessonTests.tsx
++++ b/components/courses/LessonTests.tsx
+@@ -9,10 +9,13 @@
+ import type { Mock } from "@/data/sample-mocks";
+ 
+ type Lesson = {course?:{title:string;description:string;banner:string;included:{text:string}[];plan?:{id:string;name:string}};tests?:string[]};
+-export function useLessonCourse(id:string) {
++export function useLessonCourse(id:string, lockedSection?:string) {
+   const {user,loading}=useAuth();
+   const path="/api/urologics/learning/video-course/"+encodeURIComponent(id);
+-  return useQuery({queryKey:accountQueryKey(user?.uid,path),enabled:!loading && !!id,
++  return useQuery<Lesson>({queryKey:[...accountQueryKey(user?.uid,path),lockedSection],
++    staleTime:lockedSection?300000:0,
++    placeholderData:(previous,query)=>lockedSection && query && query.queryKey[1]===(user?.uid || "guest") && query.queryKey[3]===lockedSection ? previous : undefined,
++    enabled:!loading && !!id,
+     queryFn:({signal})=>readUrologicsJson<Lesson>(path,user,signal)});
+ }
+ 
+@@ -24,6 +27,7 @@
+   const catalog=useQuery({
+     queryKey:accountQueryKey(user?.uid,"lesson-assessments"),
+     enabled:!!user && !!keys.length,
++    refetchOnMount:"always",
+     queryFn:async({signal})=>{
+       const [events,questions]=await Promise.all([
+         readUrologicsJson<{mocks:Mock[]}>("/api/mocks",user,signal),
+@@ -44,13 +48,38 @@
+       lesson.isError || (keys.length>0 && catalog.isError) ? <button className="my-5 underline" onClick={()=>void (lesson.isError?lesson:catalog).refetch()}>Retry tests</button> :
+       lesson.isPending || (keys.length>0 && catalog.isPending) ? <p role="status" className="py-5">Loading tests…</p> :
+       !rows.length ? <p className="py-5 text-sm text-[var(--text-secondary)]">No tests available for this lesson.</p> :
+-      rows.map(test=><Link key={(test.standalone?"q":"m")+test.id}
+-        href={test.standalone?"/mocks/practice/"+encodeURIComponent(test.id):"/mocks/"+encodeURIComponent(test.id)+(test.hasAttempted?"/result":"/rules")}
+-        className="my-4 flex items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--accent)]">
+-        <span className="rounded-xl bg-[var(--accent-soft)] p-3 text-[var(--accent-strong)]"><ClipboardList size={22}/></span>
+-        <div className="flex-1"><h3 className="font-semibold">{test.title}</h3>
+-          <p className="mt-1 text-sm text-[var(--text-secondary)]">{test.hasAttempted?"Review answers":test.access?.mode==="preview"?"Preview":"Chapter test"} · {test.durationMinutes} min</p></div>
+-        <ArrowRight size={18}/>
+-      </Link>)}
++      rows.map(test=><TestCard key={(test.standalone?"q":"m")+test.id} test={test}/>)}
+   </>;
+ }
++
++function TestCard({test}:{test:Mock}) {
++  const {user}=useAuth();
++  const id=encodeURIComponent(test.id);
++  const path="/api/urologics/learning/lesson-score?kind="+(test.standalone?"quiz":"mock")+"&id="+id;
++  const {data}=useQuery({
++    queryKey:accountQueryKey(user?.uid,path),
++    enabled:!!user,
++    refetchOnMount:"always",
++    queryFn:({signal})=>readUrologicsJson<{score:number|null;total:number|null}>(path,user,signal),
++  });
++  const score=data?.score ?? test.userAttempt?.marks ?? test.userAttempt?.score;
++  const total=data?.total ?? test.questionCount;
++  const attempted=test.hasAttempted || score!=null;
++  const start=test.standalone?"/mocks/practice/"+id:"/mocks/"+id+"/rules";
++  return <div className="my-4 flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--accent)]">
++    <Link href={attempted && !test.standalone?"/mocks/"+id+"/result":start}
++      className="flex min-w-0 flex-1 basis-48 items-center gap-3">
++      <span className="rounded-xl bg-[var(--accent-soft)] p-3 text-[var(--accent-strong)]"><ClipboardList size={22}/></span>
++      <div className="min-w-0 flex-1"><h3 className="font-semibold">{test.title}</h3>
++        <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--text-secondary)]">
++          {score!=null && <span className="font-medium text-[var(--accent-strong)]">Last score {score}{test.standalone?"%":total?"/"+total:""}</span>}
++          {attempted && !test.standalone ? <span>Review answers</span> : !attempted && <span>{test.access?.mode==="preview"?"Preview":"Chapter test"}</span>}
++          {test.durationMinutes && <span>{test.durationMinutes} min</span>}
++        </div>
++      </div>
++      {!attempted && <ArrowRight size={18}/>}
++    </Link>
++    {attempted && <Link href={start} aria-label={"Reattempt "+test.title}
++      className="ml-auto rounded-full bg-[var(--accent-soft)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-strong)] hover:underline">Reattempt</Link>}
++  </div>;
++}
+diff --git a/components/courses/LockedVideoAccessPanel.tsx b/components/courses/LockedVideoAccessPanel.tsx
+--- a/components/courses/LockedVideoAccessPanel.tsx
++++ b/components/courses/LockedVideoAccessPanel.tsx
+@@ -5,7 +5,7 @@
+ import { useLessonCourse } from "./LessonTests";
+ 
+ export default function LockedVideoAccessPanel({video}:{video:VideoItem}) {
+-  const query = useLessonCourse(video.id);
++  const query = useLessonCourse(video.id,video.sectionId);
+   const course = query.data?.course;
+   const plan = course?.plan;
+   if (query.isPending) return <div role="status" aria-label="Loading course" className="h-72 animate-pulse rounded-3xl bg-[var(--surface-muted)]"/>;
+@@ -16,8 +16,8 @@
+       <LockKeyhole aria-hidden size={19} className="mb-3 text-teal-300"/>
+       <h2 className="max-w-[65%] break-words text-xl font-bold sm:text-3xl">{course?.title || video.title}</h2>
+     </div>
+-    {(course?.description || video.description) && <div><h3 className="mb-2 text-lg font-semibold">About the course</h3>
+-      <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-secondary)]">{course?.description || video.description}</p></div>}
++    {course?.description?.trim() && !/^Imported from Google Drive\b/i.test(course.description.trim()) && <div><h3 className="mb-2 text-lg font-semibold">About the course</h3>
++      <p className="whitespace-pre-line text-sm leading-7 text-[var(--text-secondary)]">{course.description}</p></div>}
+     {!!course?.included?.length && <div><h3 className="mb-3 text-lg font-semibold">What’s included</h3>
+       <ul className="grid gap-3 sm:grid-cols-2">{course.included.map(({text},i)=><li key={i} className="flex items-center gap-2 text-sm">
+         <CheckCircle2 size={17} className="shrink-0 text-[var(--accent-strong)]"/>{text}</li>)}</ul></div>}
+diff --git a/components/courses/types.ts b/components/courses/types.ts
+--- a/components/courses/types.ts
++++ b/components/courses/types.ts
+@@ -16,6 +16,7 @@
+   effectiveAccessTier?: "free" | "paid";
+   durationSeconds?: number;
+   durationMinutes?: number;
++  testCount?: number;
+   access?: VideoAccess;
+ };
+ 
+diff --git a/app/ai-viva/cases/page.tsx b/app/ai-viva/cases/page.tsx
+--- a/app/ai-viva/cases/page.tsx
++++ b/app/ai-viva/cases/page.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { SaveItem } from "@/components/SavedItems";
+ 
+ import React, { useEffect, useMemo, useState } from "react";
+ import {
+@@ -350,6 +351,7 @@
+                     <span className="inline-flex min-w-0 max-w-[62%] items-center truncate rounded-full border border-[var(--border)] bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-strong)] sm:max-w-none sm:tracking-[0.22em]">
+   {viva.case.level}
+ </span>
++                  <SaveItem type="viva-case" targetId={viva.id} title={viva.case.title} />
+                     <span className="shrink-0 text-xs font-medium uppercase tracking-[0.14em] text-[var(--text-secondary)] sm:tracking-[0.18em]">
+   {viva.accessType === "public" || viva.access?.isPublic ? "Public" : isVivaAllowed(viva) ? "Included" : "Locked"}
+ </span>
+diff --git a/app/mocks/[id]/page.tsx b/app/mocks/[id]/page.tsx
+--- a/app/mocks/[id]/page.tsx
++++ b/app/mocks/[id]/page.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { SaveItem } from "@/components/SavedItems";
+ 
+ import { AlarmClock, Coffee, Flag, Send, ShieldCheck } from "lucide-react";
+ import { useCallback, useEffect, useRef, useState } from "react";
+@@ -482,6 +483,7 @@
+                 <h1 className="mt-5 text-lg font-semibold leading-8 text-[var(--text-primary)] sm:mt-6 sm:text-xl">
+                   {q.questionText}
+                 </h1>
++                  <SaveItem type="mock-question" targetId={q.id} parentId={String(id)} title={q.questionText} />
+ 
+                 {q?.questionImage && (
+                   <button
+diff --git a/app/mocks/practice/[id]/page.tsx b/app/mocks/practice/[id]/page.tsx
+--- a/app/mocks/practice/[id]/page.tsx
++++ b/app/mocks/practice/[id]/page.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { SaveItem } from "@/components/SavedItems";
+ 
+ import { useEffect, useRef, useState } from "react";
+ import { useParams, useRouter } from "next/navigation";
+@@ -8,7 +9,7 @@
+ import { appPath } from "@/lib/app-path";
+ import { getStoredAuth, refreshStoredAuth, type UrologicsUser } from "@/lib/urologics-auth";
+ 
+-type Question = {question:string;options:string[];correct_answer:string;image?:string;solution?:{explanation?:string;image?:string}[]};
++type Question = {id?:string;question:string;options:string[];correct_answer:string;image?:string;solution?:{explanation?:string;image?:string}[]};
+ type Quiz = {title:string;durationMinutes:number;questions:Question[]};
+ const action="min-h-11 rounded-full bg-[var(--accent)] px-5 text-sm font-semibold text-[var(--accent-text)] disabled:opacity-50";
+ const secondary="min-h-11 text-sm font-semibold text-[var(--accent-strong)]";
+@@ -26,12 +27,12 @@
+       {loading ? "Loading…" : !user ? "Sign in to start." : query.isPending ? "Loading test…" :
+         query.isError ? <button className={action} onClick={()=>void query.refetch()}>Retry test</button> :
+         !query.data.quiz.questions.length ? "No questions available." :
+-        <Attempt key={user.uid+id} quiz={query.data.quiz} path={path} user={user}/>}
++        <Attempt id={id} key={user.uid+id} quiz={query.data.quiz} path={path} user={user}/>}
+     </div>
+   </main>;
+ }
+ 
+-function Attempt({quiz,path,user}:{quiz:Quiz;path:string;user:UrologicsUser}) {
++function Attempt({id,quiz,path,user}:{id:string;quiz:Quiz;path:string;user:UrologicsUser}) {
+   const [index,setIndex]=useState(0);
+   const [answers,setAnswers]=useState<Record<number,string>>({});
+   const [state,setState]=useState<"active"|"saving"|"failed"|"review">("active");
+@@ -72,6 +73,7 @@
+       <span>{review ? score+"% · "+correctCount+"/"+questions.length : Math.floor(left/60)+":"+String(left%60).padStart(2,"0")}</span>
+     </div>
+     <p className="whitespace-pre-line">{current.question}</p>
++                  <SaveItem type="quiz-question" targetId={current.id || id+"-"+(index+1)} parentId={id} title={current.question} />
+     {current.image && <img alt="Question illustration" className="max-h-80" src={current.image}/>}
+     <div className="grid gap-3">{current.options.map((option,i)=>{
+       const label=String.fromCharCode(65+i);
+diff --git a/app/api/urologics/learning/[...parts]/route.ts b/app/api/urologics/learning/[...parts]/route.ts
+--- a/app/api/urologics/learning/[...parts]/route.ts
++++ b/app/api/urologics/learning/[...parts]/route.ts
+@@ -5,12 +5,19 @@
+   const {parts} = await params;
+   const [kind,id,action] = parts;
+   if (parts.some(p=>!p || p==="." || p===".." || /[\\/]/.test(p))) return new NextResponse(null,{status:400});
++  if (kind==="me" && parts.length===2 && (id==="bookmarks" || id==="live-classes") && req.method==="GET" ||
++      kind==="bookmarks" && (parts.length===1 && req.method==="POST" || parts.length===2 && req.method==="DELETE") ||
++      kind==="mocks" && parts.length===2 && req.method==="GET") {
++    if (!getAuthHeader(req)) return NextResponse.json({error:"Sign in first"},{status:401});
++    return forwardUrologicsJson(req,"/api/app/"+parts.map(encodeURIComponent).join("/"));
++  }
++  if (req.method==="DELETE") return new NextResponse(null,{status:404});
+   const valid = req.method==="GET" ?
+-    (kind==="video-course" && parts.length===2) || (kind==="quizzes" && parts.length<=2)
++    (kind==="lesson-score" && parts.length===1) || (kind==="video-course" && parts.length===2) || (kind==="quizzes" && parts.length<=2)
+     : kind==="quizzes" && parts.length===3 && action==="attempts";
+   if (!valid) return new NextResponse(null,{status:404});
+-  if (kind==="quizzes" && !getAuthHeader(req)) return NextResponse.json({error:"Sign in first"},{status:401});
++  if (kind!=="video-course" && !getAuthHeader(req)) return NextResponse.json({error:"Sign in first"},{status:401});
+   const path = "/api/app/"+kind+(id?"/"+encodeURIComponent(id):"")+(action?"/attempts":"");
+   return forwardUrologicsJson(req,path);
+ }
+-export {handle as GET,handle as POST};
++export {handle as GET,handle as POST,handle as DELETE};

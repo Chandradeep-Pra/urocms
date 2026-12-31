@@ -24,7 +24,7 @@ const value = {banner:"study", description:"About", included:[{text:"Lessons",ic
 
 test("older courses retain their description and need no migration", () => {
   const original = details.readDetails({description:"Existing"});
-  assert.deepEqual(original,{banner:"kidneys",description:"Existing",included:[],planId:"",testimonialIds:[],videoTests:[]});
+  assert.deepEqual(original,{banner:"kidneys",description:"Existing",included:[],planId:"",plans:[],testimonialIds:[],videoTests:[]});
   assert.deepEqual(details.validateDetails(original,options),original);
 });
 
@@ -43,7 +43,7 @@ test("points keep their order, skip blank lines and default to bullets", () => {
 });
 
 test("only valid references and one chapter test per course video are accepted", () => {
-  assert.deepEqual(details.validateDetails(value,options),value);
+  assert.deepEqual(details.validateDetails(value,options),{...value,plans:[{id:"p",note:""}]});
   for (const patch of [{planId:"bad"},{testimonialIds:["bad"]},{testimonialIds:["t","t"]},
     {videoTests:[...value.videoTests,...value.videoTests]},
     {videoTests:[{videoId:"other",testKey:"quizzes/q"}]},
@@ -70,5 +70,22 @@ test("admin update checks revision and leaves grants, schedules and sections unt
   assert.equal((await save(2)).status,200);
   assert.deepEqual(written.guard,{lastUpdateTime:"before"});
   assert.deepEqual(Object.keys(written.data).sort(),["courseDetails","description","membershipRevision","updatedAt"]);
-  assert.deepEqual(details.readDetails(written.data),value);
+  assert.deepEqual(details.readDetails(written.data),{...value,plans:[{id:"p",note:""}]});
+});
+
+test("featured plans preserve order and notes, reject invalid links and filter unavailable offers",()=>{
+  const plans=[{id:"q",note:" Video Lectures "},{id:"p",note:"Tests"}];
+  const opts={...options,plans:[{id:"p"},{id:"q"}]};
+  const saved=details.validateDetails({...value,plans},opts);
+  assert.equal(saved.planId,"q");
+  assert.equal(saved.plans[0].note,"Video Lectures");
+  assert.deepEqual(details.readDetails({courseDetails:saved}).plans,saved.plans);
+  assert.deepEqual(details.readDetails({courseDetails:{planId:"p"}}).plans,[{id:"p",note:""}]);
+  assert.equal(details.validateDetails({...value,plans:[]},opts).planId,"");
+  for(const bad of [[plans[0],plans[0]],[{id:"x",note:""}],[{id:"p",note:"x".repeat(121)}],null]){
+    assert.equal(details.validateDetails({...value,plans:bad},opts),null);
+  }
+  const doc=(id,active=true,courses=["c"])=>({id,get:k=>({isActive:active,"accessScopes.courseIds":courses,name:id})[k]});
+  assert.deepEqual(details.eligiblePlans(saved.plans,"c",[doc("p"),doc("q")]).map(p=>p.note),["Video Lectures","Tests"]);
+  assert.deepEqual(details.eligiblePlans(saved.plans,"c",[doc("p",false),doc("q",true,["other"])]),[]);
 });

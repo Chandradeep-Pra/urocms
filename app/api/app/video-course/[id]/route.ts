@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
-import { readDetails } from "@/lib/courseDetails";
+import { readDetails, eligiblePlans } from "@/lib/courseDetails";
 import { requireAppUser } from "@/lib/server/appSession";
 import { buildAppContentAccessContext } from "@/lib/server/appContentAccess";
 
@@ -37,12 +37,12 @@ export async function GET(req: NextRequest, {params}: {params:Promise<{id:string
     }).sort((a,b)=>Number(b.direct)-Number(a.direct) || a.order-b.order || a.doc.id.localeCompare(b.doc.id));
     const course = matches[0]?.doc;
     if (!course) return json({course:null});
-    const {description,included,banner,planId} = readDetails(course.data());
-    const plan = planId ? await db.collection("pricingPlans").doc(planId).get() : null;
-    const featured = plan?.get("isActive") === true && plan.get("accessScopes.courseIds")?.includes(course.id);
+    const {description,included,banner,plans:links} = readDetails(course.data());
+    const docs=links.length ? await db.getAll(...links.map(link=>db.collection("pricingPlans").doc(link.id))) : [];
+    const plans=eligiblePlans(links,course.id,docs);
     return json({course:{
       title:course.get("title"), description, included, banner,
-      plan:featured ? {id:plan!.id,name:plan!.get("name")} : null,
+      plans, plan:plans[0] ?? null,
     }});
   } catch {
     return json({error:"Course information unavailable"},500);

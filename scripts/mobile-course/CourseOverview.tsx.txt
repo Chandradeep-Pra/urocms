@@ -15,7 +15,8 @@ type Item = {kind:string;id:string;title:string;locked:boolean};
 type Details = {
   banner:string; enrolled:boolean; included?:{icon:string;text:string}[];
   testimonials?:{id:string;name:string;role:string;quote:string;youtubeId:string}[];
-  plan?:{name:string;id:string;description:string};
+  plan?:{name:string;id:string;description:string;note?:string};
+  plans?:{name:string;id:string;description:string;note?:string}[];
   classes:{id:string;name:string;startsAt:string;endsAt:string}[];
 };
 type Props = {
@@ -69,7 +70,7 @@ export default function CourseOverview({course,enrolled,initialSection,resolve,o
   const card = {backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:20,padding:16,gap:10};
   const row = {flexDirection:"row" as const,alignItems:"center" as const,gap:10,minHeight:46};
   const classes = data?.classes.filter(s=>Date.parse(s.endsAt)>Date.now()) ?? [];
-  const plan = data?.plan;
+  const plans = data?.plans ?? (data?.plan ? [data.plan] : []);
   return <View style={{flex:1,backgroundColor:c.background}}>
     <ScreenHeader title="Course details" onPress={onBack}/>
     <ScrollView contentContainerStyle={{paddingHorizontal:20,gap:18,paddingBottom:Platform.OS==="android"?48:120}}>
@@ -147,14 +148,16 @@ export default function CourseOverview({course,enrolled,initialSection,resolve,o
           <Text style={{...heading,flex:1}}>Get this course</Text>
           <Pressable style={row} accessibilityRole="link" onPress={()=>router.push("/premium-explore")}><Text style={{color:c.accentStrong,fontWeight:"600"}}>See all plans ›</Text></Pressable>
         </View>
-        {!!plan && <View style={card}>
-          <Text style={primary}>{plan.name}</Text>{!!plan.description && <Text style={body}>{plan.description}</Text>}
+        {plans.map(plan=><View key={plan.id} style={card}>
+          <Text style={primary}>{plan.name}</Text>
+          {!!plan.note && <Text style={{...primary,color:c.accentStrong}}>{plan.note}</Text>}
+          {!!plan.description && <Text style={body}>{plan.description}</Text>}
           {/* storefront */}
           <Pressable accessibilityRole="button" style={{...row,justifyContent:"center",backgroundColor:c.accentSoft,borderRadius:14}}
             onPress={()=>router.push({pathname:"/premium-explore",params:{coursePlan:plan.name,coursePlanId:plan.id}})}>
             <Text style={{...primary,color:c.accentStrong}}>{Platform.OS==="ios"?"View price and buy":"View plan"}</Text>
           </Pressable>
-        </View>}
+        </View>)}
       </>}
     </ScrollView>
   </View>;

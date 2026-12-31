@@ -60,7 +60,7 @@ export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props)
 
   const update = (change: Partial<CourseDetails>) => setDraft({...draft, ...change});
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
-  const plan = options.plans.find(p => p.id === draft.planId);
+  const setPlans = (plans:CourseDetails["plans"]) => update({plans,planId:plans[0]?.id ?? ""});
   const selected = draft.testimonialIds;
   const missing = selected.filter(id => !options.testimonials.some(t => t.id === id));
   const availableVideos = new Set(options.videos.map(v => v.id));
@@ -110,16 +110,29 @@ export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props)
       </div>
       <div className="min-w-0 space-y-4">
         <div className={panel}>
-          <h2 className="text-base font-semibold">Featured plan</h2>
-          <select aria-label="Featured plan" className={select} value={draft.planId} onChange={e => update({planId:e.target.value})}>
-            <option value="">No featured plan</option>
-            {draft.planId && !plan && <option value={draft.planId}>Unavailable plan</option>}
-            {options.plans.map(p => <option key={p.id} value={p.id}>{p.title}{!p.active ? " (inactive)" : p.includesCourse ? " · Includes course" : ""}</option>)}
+          <h2 className="text-base font-semibold">Featured plans</h2>
+          {draft.plans.map((link,index)=>{
+            const plan=options.plans.find(p=>p.id===link.id);
+            return <div key={link.id} className="space-y-2 border-b pb-3">
+              <div className="flex items-center justify-between gap-3">
+                <strong>{plan?.title || "Unavailable plan"}</strong>
+                <button type="button" className="text-sm text-red-700" onClick={()=>setPlans(draft.plans.filter(p=>p.id!==link.id))}>Remove</button>
+              </div>
+              <input className={select} maxLength={120} value={link.note} aria-label={"Note for "+(plan?.title || link.id)}
+                placeholder="Optional note, e.g. Video Lectures or Tests"
+                onChange={e=>setPlans(draft.plans.map((p,i)=>i===index?{...p,note:e.target.value}:p))}/>
+              {(!plan?.active || !plan.includesCourse) && <p className="text-amber-800">
+                {!plan?"Remove this unavailable plan.":!plan.active?"Inactive plan. Hidden in the app.":"Hidden until this plan includes the course."}
+              </p>}
+            </div>;
+          })}
+          <select aria-label="Add plan" className={select} value="" onChange={e=>{
+            if(e.target.value)setPlans([...draft.plans,{id:e.target.value,note:""}]);
+          }}>
+            <option value="">+ Add plan</option>
+            {options.plans.filter(p=>!draft.plans.some(link=>link.id===p.id)).map(p=>
+              <option key={p.id} value={p.id}>{p.title}{!p.active?" (inactive)":p.includesCourse?" (includes course)":""}</option>)}
           </select>
-          <p className={draft.planId && (!plan?.active || !plan.includesCourse) ? "text-amber-800" : "text-slate-500"}>
-            {!draft.planId ? "Featuring a plan does not change student access." : !plan ? "Remove or replace this unavailable plan." :
-              !plan.active ? "This plan is inactive." : !plan.includesCourse ? "This plan does not include this course. Update plan access before offering it." : "This plan includes the course."}
-          </p>
         </div>
         <div className={panel}>
           <h2 className="text-base font-semibold">Student testimonials · {selected.length} selected</h2>

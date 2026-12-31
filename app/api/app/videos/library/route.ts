@@ -87,6 +87,9 @@ export async function GET(req: NextRequest) {
 
         return {
           ...video,
+          testCount: access.mode === "full"
+            ? accessContext.videoTestKeys(String(video.id), String(video.sectionId ?? "")).length
+            : 0,
           sortOrder: normalizeSortOrder(video.sortOrder, 0),
           access: {
             allowed: access.allowed,

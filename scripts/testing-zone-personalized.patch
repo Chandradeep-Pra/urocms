@@ -1,0 +1,1256 @@
+diff --git a/app/ai-viva/cases/page.tsx b/app/ai-viva/cases/page.tsx
+--- a/app/ai-viva/cases/page.tsx
++++ b/app/ai-viva/cases/page.tsx
+@@ -17,7 +17,6 @@
+ import UrologicsHeader from "@/components/brand/UrologicsHeader";
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+ import type { VivaCaseRecord } from "@/lib/viva-case";
+-import GlobalLoading from "@/components/ui/GlobalLoading";
+ import { appPath } from "@/lib/app-path";
+ 
+ type VivaMode = "calm" | "fast";
+@@ -57,10 +56,12 @@
+   const router = useRouter();
+ 
+   useEffect(() => {
++    let active=true;
+     const fetchCases = async () => {
+       if (authLoading) return;
+ 
+       try {
++        setError("");
+         setLoading(true);
+         const res = user?.idToken
+           ? await fetch(appPath("/api/urologics/viva-cases"), {
+@@ -73,16 +74,18 @@
+ 
+         if (!res.ok) throw new Error("Failed to fetch cases");
+         const data = await res.json();
++        if(!active)return;
+         setCases(data.cases || []);
+         setVivaCredit(user?.idToken && data.vivaCredit ? data.vivaCredit : null);
+       } catch {
+-        setError("Failed to load cases");
++        if(active)setError("Cases unavailable");
+       } finally {
+-        setLoading(false);
++        if(active)setLoading(false);
+       }
+     };
+ 
+     void fetchCases();
++    return ()=>{active=false};
+   }, [authLoading, user?.idToken]);
+ 
+   function getSelectedMode(viva: VivaCaseRecord): VivaMode {
+@@ -191,25 +194,17 @@
+       ? "All AI Viva Cases"
+       : allFolderGroups.find((folder) => folder.key === selectedFolderKey)?.name || "AI Viva Cases";
+ 
+-  if (loading) {
+-    return (
+-      <main className="urologics-shell flex min-h-screen items-center justify-center">
+-        <div className="urologics-panel px-8 py-8">
+-          <GlobalLoading  />
+-        </div>
+-      </main>
+-    );
+-  }
++  if (loading) return <main className="urologics-shell"><div className="mobile-native-page mx-auto max-w-7xl px-3 sm:py-4">
++    <UrologicsHeader current="AI Viva" product="Urologics AI" tag="Case library" />
++    <div role="status" aria-label="Loading" className="grid animate-pulse gap-4 sm:grid-cols-2 lg:grid-cols-3">
++      {Array.from({length:6},(_,i)=><div key={i} className="h-48 rounded-3xl bg-[var(--accent-soft)]"/>)}
++    </div>
++  </div></main>;
+ 
+-  if (error) {
+-    return (
+-      <main className="urologics-shell flex min-h-screen items-center justify-center">
+-        <div className="rounded-[28px] border border-red-500/20 bg-[var(--surface-raised)] px-8 py-6 text-red-600 shadow-[0_16px_40px_var(--shadow-soft)]">
+-          {error}
+-        </div>
+-      </main>
+-    );
+-  }
++  if (error) return <main className="urologics-shell">
++    <UrologicsHeader current="AI Viva" product="Urologics AI" tag="Case library"/>
++    <div role="alert" className="p-8 text-center">{error} <button className="ml-3 underline" onClick={()=>window.location.reload()}>Retry</button></div>
++  </main>;
+ 
+   return (
+     <main className="urologics-shell overflow-hidden">
+diff --git a/app/checkout/page.tsx b/app/checkout/page.tsx
+--- a/app/checkout/page.tsx
++++ b/app/checkout/page.tsx
+@@ -81,7 +81,7 @@
+     if (authLoading) return;
+     if (!userId) {
+       const returnTo = `${appPath("/checkout")}?${params.toString()}`;
+-      window.location.assign(`https://urologics.co.uk/login?mode=login&redirect=${encodeURIComponent(returnTo)}`);
++      window.location.assign(`/web/login?mode=login&redirect=${encodeURIComponent(returnTo)}`);
+       return;
+     }
+     let active = true;
+diff --git a/app/courses/page.tsx b/app/courses/page.tsx
+--- a/app/courses/page.tsx
++++ b/app/courses/page.tsx
+@@ -22,6 +22,7 @@
+ 
+ export default function CoursesPage() {
+   const { user, loading: authLoading } = useAuth();
++  const [mine,setMine]=useState<boolean|null>(null);
+   const [query, setQuery] = useState("");
+   const libraryPath = "/api/urologics/videos/library";
+   const library = useQuery({
+@@ -30,13 +31,15 @@
+     enabled: !authLoading,
+   });
+   const sections = useMemo(() => library.data?.sections || [], [library.data]);
++  const personal=!!user && (mine ?? sections.some(s=>s.videos.some(v=>v.access?.mode==="full" && v.access.courseIds?.some(id=>user.activeCourseIds?.includes(id)))));
+   const libraryLoading = library.isPending;
+   const error = library.error?.message || "";
+   const filteredSections = useMemo(() => {
+     const normalizedQuery = query.trim().toLowerCase();
+-    if (!normalizedQuery) return sections;
++    const visible=personal?sections.filter(section=>section.videos.some(v=>v.access?.mode==="full")):sections;
++    if (!normalizedQuery) return visible;
+ 
+-    return sections
++    return visible
+       .map((section) => {
+         const sectionMatches = section.title
+           .toLowerCase()
+@@ -52,7 +55,7 @@
+         return { ...section, videos, videoCount: videos.length };
+       })
+       .filter((section) => section.videos.length > 0);
+-  }, [query, sections]);
++  }, [query, sections,personal]);
+ 
+   const totalVideos = sections.reduce(
+     (count, section) => count + section.videos.length,
+@@ -79,10 +82,10 @@
+                 <div>
+                   <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-strong)]">
+                     <FolderOpen className="h-3.5 w-3.5" />
+-                    Video folders
++                    Courses
+                   </div>
+                   <h1 className="mobile-native-title mt-4 font-semibold text-[var(--text-primary)] sm:text-3xl sm:tracking-[-0.04em]">
+-                    Urologics Video Library.
++                    Video library
+                   </h1>
+                 </div>
+                 <div className="rounded-full bg-[var(--accent-soft)] px-4 py-2 text-sm font-semibold text-[var(--accent-strong)]">
+@@ -90,17 +93,19 @@
+                 </div>
+               </div>
+ 
++              {user && <div className="mt-4 flex gap-2">{["All courses","My courses"].map((label,i)=>
++                <button key={label} onClick={()=>setMine(!!i)} aria-pressed={personal===!!i} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--accent-text)]">{label}</button>)}</div>}
+               <div className="relative mt-5 w-full"><Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--accent-strong)]" /><input type="search" aria-label="Search courses and lessons" placeholder="Search courses and lessons" value={query} onChange={event => setQuery(event.target.value)} className="urologics-input h-12 pl-11 pr-11" />{query && <button type="button" aria-label="Clear course search" onClick={() => setQuery("")} className="absolute right-0 top-0 grid h-12 w-11 place-items-center text-[var(--text-secondary)]"><X size={16} /></button>}</div>
+               <div className="mt-5 grid gap-4 sm:mt-7 md:grid-cols-2 xl:grid-cols-3">
+                 {authLoading || libraryLoading ? (
+                   <CourseTilesSkeleton />
+                 ) : error && sections.length === 0 ? (
+                   <div className="rounded-[26px] border border-red-100 bg-red-50 p-6 text-sm text-red-700">
+-                    {error}
++                    {error} <button className="underline" onClick={()=>void library.refetch()}>Retry</button>
+                   </div>
+                 ) : filteredSections.length === 0 ? (
+                   <div className="rounded-[26px] border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--text-secondary)]">
+-                    {query ? `No courses or lessons match "${query}".` : "No video folders found."}
++                    {query ? `No courses or lessons match "${query}".` : personal?"No unlocked courses yet.":"No courses yet."}
+                   </div>
+                 ) : (
+                   filteredSections.map((section) => {
+diff --git a/app/layout.tsx b/app/layout.tsx
+--- a/app/layout.tsx
++++ b/app/layout.tsx
+@@ -26,7 +26,8 @@
+ }>) {
+   return (
+     <html lang="en">
+-      <body className="antialiased">
++      <body className="antialiased" suppressHydrationWarning>
++        <script dangerouslySetInnerHTML={{__html:'try{const t=localStorage.getItem("urologics-testing-zone-theme");document.body.classList.toggle("dark",t==="dark"||(!t&&matchMedia("(prefers-color-scheme: dark)").matches))}catch{}'}}/>
+         <AuthProvider><QueryProvider>{children}</QueryProvider></AuthProvider>
+         <ToasterProvider />
+       </body>
+diff --git a/app/login/page.tsx b/app/login/page.tsx
+--- a/app/login/page.tsx
++++ b/app/login/page.tsx
+@@ -1,14 +1,52 @@
+-import { redirect } from "next/navigation";
+-import { mainLoginUrl } from "@/lib/main-login";
++"use client";
++import {useEffect,useState} from "react";
++import {useRouter} from "next/navigation";
++import {ArrowRight,Eye,EyeOff} from "lucide-react";
++import {useAuth} from "@/components/auth/AuthProvider";
++import UrologicsBrand from "@/components/brand/UrologicsBrand";
++import ThemeToggle from "@/components/theme/ThemeToggle";
++import {loginReturnPath} from "@/lib/app-path";
+ 
+-export const dynamic = "force-dynamic";
+-export const revalidate = 0;
+-
+-// Keep old bookmarks working while sharing the CMS account page.
+-export default async function LoginPage({ searchParams }: {
+-  searchParams: Promise<{ redirect?: string | string[]; next?: string | string[]; mode?: string | string[] }>;
+-}) {
+-  const query = await searchParams;
+-  const returnTo = typeof query.redirect === "string" ? query.redirect : typeof query.next === "string" ? query.next : null;
+-  redirect(mainLoginUrl(returnTo, query.mode === "signup"));
++function SignIn(){
++  const {user,loading,signIn}=useAuth();
++  const router=useRouter();
++  const [visible,setVisible]=useState(false);
++  const [busy,setBusy]=useState(false);
++  const [error,setError]=useState("");
++  useEffect(()=>{
++    if(!user || loading)return;
++    const query=new URLSearchParams(window.location.search);
++    const route=loginReturnPath(query.get("redirect")||query.get("next"));
++    router.replace(/^\/login(?:[/?#]|$)/i.test(route)?"/":route);
++  },[user,loading,router]);
++  return <form className="space-y-5" onSubmit={async e=>{
++    e.preventDefault();
++    if(busy || loading || user)return;
++    const form=new FormData(e.currentTarget);
++    setBusy(true);setError("");
++    try{await signIn(String(form.get("email")),String(form.get("password")))}
++    catch(err){
++      const message=err instanceof Error?err.message:"";
++      setError(/INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD/.test(message)?"Check your email and password.":/TOO_MANY_ATTEMPTS/.test(message)?"Too many attempts. Try again later.":"Unable to connect to your account. Please try again.");
++      setBusy(false);
++    }
++  }}>
++    <h1 className="text-3xl font-semibold tracking-tight">Sign in</h1>
++    <label className="block text-sm font-medium">Email<input required name="email" type="email" autoComplete="username" className="urologics-input mt-2 h-12 w-full px-4"/></label>
++    <div><label htmlFor="password" className="text-sm font-medium">Password</label>
++      <div className="relative mt-2"><input id="password" type={visible?"text":"password"} required autoComplete="current-password" name="password" className="urologics-input h-12 w-full pl-4 pr-12"/>
++      <button type="button" className="absolute right-1 top-1 grid size-10 place-items-center" onClick={()=>setVisible(!visible)} aria-label={visible?"Hide password":"Show password"}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></div>
++    </div>
++    {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
++    <button disabled={busy || loading || !!user} className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent)] font-semibold text-[var(--accent-text)] disabled:opacity-60">{busy?"Signing in…":"Sign in"} <ArrowRight size={17}/></button>
++    <div className="text-center"><a className="text-sm font-semibold text-[var(--accent-strong)]" href="https://urologics.co.uk/login?mode=signup">Create an account</a></div>
++  </form>;
+ }
++export default function Login(){
++  return <main className="urologics-shell grid min-h-dvh place-items-center p-4">
++    <div className="w-full max-w-md rounded-[32px] border border-[var(--border)] bg-[var(--surface-raised)] p-6 shadow-[0_18px_60px_var(--shadow-soft)] sm:p-9">
++      <div className="mb-9 flex items-center justify-between"><UrologicsBrand product="Urologics" tag="" compact/><ThemeToggle/></div>
++      <SignIn/>
++    </div>
++  </main>;
++}
+diff --git a/app/mocks/page.tsx b/app/mocks/page.tsx
+--- a/app/mocks/page.tsx
++++ b/app/mocks/page.tsx
+@@ -20,7 +20,6 @@
+ import DescriptionBullets from "@/components/ui/DescriptionBullets";
+ import UrologicsHeader from "@/components/brand/UrologicsHeader";
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+-import GlobalLoading from "@/components/ui/GlobalLoading";
+ import { appPath } from "@/lib/app-path";
+ 
+ // ============================================================================
+@@ -161,6 +160,7 @@
+ export default function TodayMocksPage() {
+   const { user, loading: authLoading } = useAuth();
+   const [mocks, setMocks] = useState<Mock[]>([]);
++  const [unavailable,setUnavailable]=useState(false);
+   const [loading, setLoading] = useState(true);
+   const [search, setSearch] = useState("");
+   const [typeFilter, setTypeFilter] = useState("all");
+@@ -198,6 +198,7 @@
+     let cancelled = false;
+     const load = async () => {
+       try {
++        setUnavailable(false);
+         setLoading(true);
+         const res = await fetch(appPath("/api/mocks"), { cache: "no-store" });
+         if (!res.ok) {
+@@ -220,6 +221,7 @@
+       } catch (err) {
+         console.warn("Could not fetch remote mocks:", err);
+         // Fall back gracefully to preview data if enabled, otherwise empty array
++        if(!cancelled)setUnavailable(!ENABLE_SAMPLE_MOCKS);
+         if (!cancelled) setMocks(ENABLE_SAMPLE_MOCKS ? SAMPLE_MOCKS : []);
+       } finally {
+         if (!cancelled) setLoading(false);
+@@ -304,7 +306,7 @@
+ 
+     if (!user) {
+       toast.error("Please login to attend this mock.");
+-      window.location.assign("https://urologics.co.uk/login?mode=login");
++      window.location.assign("/web/login?redirect=/mocks");
+       return;
+     }
+ 
+@@ -325,15 +327,12 @@
+     }
+   };
+ 
+-  if (loading) {
+-    return (
+-      <main className="urologics-shell flex min-h-screen items-center justify-center">
+-        <div className="urologics-panel px-8 py-8">
+-          <GlobalLoading />
+-        </div>
+-      </main>
+-    );
+-  }
++  if (loading) return <main className="urologics-shell"><div className="mobile-native-page mx-auto max-w-7xl px-3 sm:py-4">
++    <UrologicsHeader current="Mocks" product="Mock Exams" tag="Exam session library" />
++    <div role="status" aria-label="Loading" className="grid animate-pulse gap-4 sm:grid-cols-2 lg:grid-cols-3">
++      {Array.from({length:6},(_,i)=><div key={i} className="h-48 rounded-3xl bg-[var(--accent-soft)]"/>)}
++    </div>
++  </div></main>;
+ 
+   return (
+     <main className="urologics-shell overflow-hidden">
+@@ -421,7 +420,7 @@
+ 
+         {/* Mock sessions section */}
+         <section className="pb-12">
+-          {filteredMocks.length === 0 ? (
++          {unavailable ? <div role="alert" className="p-8 text-center">Tests unavailable <button className="ml-3 underline" onClick={()=>window.location.reload()}>Retry</button></div> : filteredMocks.length === 0 ? (
+             /* Clean greenish light-greyish medical empty state */
+             <div className="rounded-[28px] border border-[var(--border)] bg-gradient-to-b from-[var(--surface-raised)] via-[var(--surface-tint)] to-[var(--surface)] p-8 text-center shadow-[0_16px_40px_var(--shadow-soft)] sm:p-12">
+               <MedicalNoMocksIllustration />
+diff --git a/app/my-space/page.tsx b/app/my-space/page.tsx
+--- a/app/my-space/page.tsx
++++ b/app/my-space/page.tsx
+@@ -1,5 +1,7 @@
+ "use client";
+ 
++import {decodeNotes} from "@/lib/video-notes";
++import {formatTime} from "@/components/courses/videoUtils";
+ import {useState} from "react";
+ import Link from "next/link";
+ import {useQuery} from "@tanstack/react-query";
+@@ -41,12 +43,12 @@
+       const start=new Date(c.startsAt),end=new Date(c.endsAt);
+       const live=start<=now, today=start.toDateString()===now.toDateString();
+       const join=(live || today) && c.zoomUrl?.startsWith("https://");
+-      return <div key={c.courseId+":"+c.id} className="flex items-center gap-3 border-t border-[var(--border)] py-4 sm:gap-5">
++      return <div key={c.courseId+":"+c.id} className="flex flex-wrap items-center gap-3 border-t border-[var(--border)] py-4 sm:gap-5">
+         <div className="w-16 shrink-0 rounded-2xl bg-[var(--surface)] py-2 text-center text-xs">
+           <div className={accent}>{live?"Live":today?"Today":start.toLocaleDateString(undefined,{weekday:"short"})}</div>
+           {start.toLocaleDateString(undefined,{month:"short",day:"numeric"})}
+         </div>
+-        <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
++        <div className="min-w-32 flex-1 sm:flex sm:items-center sm:gap-4">
+           <div className="min-w-0 flex-1"><h3 className="font-semibold">{c.name}</h3><p className={subtle}>{c.batchName}</p></div>
+           <time className={subtle}>{clock(start)} &ndash; {clock(end)}</time>
+         </div>
+@@ -82,18 +84,19 @@
+   const [filter,setFilter]=useState("All");
+   const [open,setOpen]=useState("");
+   const saved=useSaved();
+-  const items=(saved.data?.items ?? []).filter(i=>Object.hasOwn(labels,i.type) && (filter==="All" || i.type===filter));
++  const items=(saved.data?.items ?? []).filter(i=>Object.hasOwn(labels,i.type) && (filter==="All" || i.type===filter || (filter==="notes" && i.type==="video" && !!i.notes)));
+   const library=useResource<VideoLibraryResponse>("/api/urologics/videos/library",items.some(i=>i.type==="video"));
+   return <>
+-    <div className="flex gap-2 overflow-x-auto" aria-label="Bookmark filters">
+-      {Object.entries({All:"All",...labels}).map(([key,label])=><button key={key} aria-pressed={filter===key}
++    <div className="flex gap-2 overflow-x-auto sm:flex-wrap" aria-label="Bookmark filters">
++      {Object.entries({All:"All",notes:"Video notes",...labels}).map(([key,label])=><button key={key} aria-pressed={filter===key}
+         onClick={()=>setFilter(key)} className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold aria-pressed:bg-[var(--accent)] aria-pressed:text-[var(--accent-text)]">{label}</button>)}
+     </div>
+     <Schedule/>
+-    {saved.isError?<button className={accent} onClick={()=>void saved.refetch()}>Retry bookmarks</button>:saved.isPending?<p role="status">Loading…</p>:!items.length?<p className={subtle}>No bookmarks</p>:null}
++    {saved.isError?<button className={accent} onClick={()=>void saved.refetch()}>Retry bookmarks</button>:saved.isPending?<p role="status">Loading…</p>:!items.length?<p className={subtle}>{filter==="notes"?"No video notes":"No bookmarks"}</p>:null}
+     <div className="space-y-3">
+       {items.map(item=>{
+         const Icon=icons[item.type];
++        const notes=decodeNotes(item.type==="video"?item.notes:null);
+         const section=item.type==="video"?library.data?.sections?.find(s=>s.videos.some(v=>v.id===item.targetId)):undefined;
+         const id=encodeURIComponent(item.targetId);
+         const href=section?"/courses/"+encodeURIComponent(courseSlug(section))+"?lesson="+id:item.type==="viva-case"?"/ai-viva/session/"+id+"?mode=calm":null;
+@@ -106,6 +109,14 @@
+               <button className="min-w-0 flex-1 text-left" aria-expanded={open===item.id} onClick={()=>setOpen(open===item.id?"":item.id)}>{summary}</button>}
+             <SaveItem {...item}/>
+           </div>
++          {item.type==="video" && item.notes && <details open={filter==="notes"} className="border-t border-[var(--border)] py-3">
++            <summary className={"cursor-pointer "+accent}>{notes.entries.length + Number(!!notes.legacy)} {notes.entries.length + Number(!!notes.legacy)>1?"notes":"note"}</summary>
++            {notes.legacy && <p className="py-2">{notes.legacy}</p>}
++            {notes.entries.map(note=>{
++              const row=<><span className={"mr-3 tabular-nums "+accent}>{formatTime(note.start)}{note.end!=null?" – "+formatTime(note.end):""}</span>{note.text}</>;
++              return href?<Link key={note.id} className="block whitespace-pre-wrap break-words py-2 text-sm" href={href+"&at="+note.start}>{row}</Link>:<p key={note.id}>{row}</p>;
++            })}
++          </details>}
+           {open===item.id && <Revision item={item}/>}
+         </article>;
+       })}
+diff --git a/app/overview.css b/app/overview.css
+--- a/app/overview.css
++++ b/app/overview.css
+@@ -193,7 +193,7 @@
+ }
+ @media (max-width: 767px) {
+   .overview-container { padding-inline: 16px; }
+-  .overview-content { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
++  .overview-content { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+   .overview-greeting { flex-direction: column; gap: 7px; margin-block: 22px 20px; }
+   .overview-greeting h1 { font-size: clamp(25px, 7.2vw, 32px); line-height: 1.18; max-width: 100%; overflow-wrap: anywhere; }
+   .overview-eyebrow { font-size: 9px; }
+@@ -275,7 +275,7 @@
+   .overview-mocks .overview-test-name h3 { font-size: 12px; }
+   .overview-mocks .overview-test-start { min-height: 44px; padding: 9px 12px; font-size: 10px; }
+   .overview-footer-note { font-size: 9px; margin-top: 16px; }
+-  .overview-bottom-nav { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); z-index: 60; gap: 0; padding: 7px 8px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--surface-raised); box-shadow: 0 -4px 22px var(--shadow-soft); }
++  .overview-bottom-nav { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); z-index: 60; gap: 0; padding: 7px 8px calc(6px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--surface-raised); box-shadow: 0 -4px 22px var(--shadow-soft); }
+   .overview-bottom-nav a { display: flex; min-height: 50px; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-tertiary); font-size: 9px; font-weight: 550; }
+   .overview-bottom-nav a > span { display: grid; place-items: center; width: 43px; height: 28px; border-radius: 99px; }
+   .overview-bottom-nav a[aria-current="page"] { color: var(--accent-strong); font-weight: 700; }
+diff --git a/app/page.tsx b/app/page.tsx
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -4,21 +4,18 @@
+ import { ArrowUpRight, Mic, X } from "lucide-react";
+ import Link from "next/link";
+ import "./overview.css";
+-import OverviewMobileNav from "@/components/overview/OverviewMobileNav";
+ 
+ import { useAuth } from "@/components/auth/AuthProvider";
+ import UrologicsHeader from "@/components/brand/UrologicsHeader";
+ import CompleteProfilePrompt from "@/components/profile/CompleteProfilePrompt";
+ import { appPath } from "@/lib/app-path";
+-import { loadLessonHistory } from "@/lib/lesson-history";
+-import { readUrologicsJson } from "@/lib/client/urologicsQuery";
+ 
+ // Modular overview sections
+ import PayPalRepaymentReminders from "@/components/overview/PayPalRepaymentReminders";
+ import ExamScheduleBanner from "@/components/overview/ExamScheduleBanner";
+ import AnnouncementsPanel, { type Announcement } from "@/components/overview/AnnouncementsPanel";
+ import DailyQuizPanel, { type DailyQuiz } from "@/components/overview/DailyQuizPanel";
+-import LessonHistorySection, { type LessonEntry } from "@/components/overview/LessonHistorySection";
++import StudyDesk from "@/components/overview/StudyDesk";
+ import TestsTabSection, { type MockItem, type VivaCase } from "@/components/overview/TestsTabSection";
+ 
+ // ─── helpers ────────────────────────────────────────────────────────────────
+@@ -50,10 +47,6 @@
+   // ── Data state ────────────────────────────────────────────────────────────
+   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+   const [dailyQuiz, setDailyQuiz] = useState<DailyQuiz | null>(null);
+-  const [lessons, setLessons] = useState<LessonEntry[]>([]);
+-  const [lessonsLoading, setLessonsLoading] = useState(false);
+-  const [lessonsError, setLessonsError] = useState("");
+-  const [lessonsUserId, setLessonsUserId] = useState<string | null>(null);
+   const [mocks, setMocks] = useState<MockItem[]>([]);
+   const [mocksLoading, setMocksLoading] = useState(true);
+   const [vivaCases, setVivaCases] = useState<VivaCase[]>([]);
+@@ -105,6 +98,7 @@
+   // ── Fetch: mocks (public) ─────────────────────────────────────────────────
+   useEffect(() => {
+     let active = true;
++    if(authLoading) return;
+     setMocksLoading(true);
+ 
+     fetch(appPath("/api/mocks"), { cache: "no-store" })
+@@ -117,35 +111,18 @@
+       .finally(() => { if (active) setMocksLoading(false); });
+ 
+     return () => { active = false; };
+-  }, [user?.uid]);
++  }, [authLoading,user?.uid]);
+ 
+   // ── Fetch: lesson history + viva cases (auth-gated) ───────────────────────
+   useEffect(() => {
+     if (!user?.idToken) {
+-      setLessons([]);
+-      setLessonsError("");
+-      setLessonsLoading(false);
+-      setLessonsUserId(null);
++      setVivaCases([]);
++      setVivaLoading(false);
+       return;
+     }
+ 
+     let active = true;
+-    const historyController = new AbortController();
+-    setLessons([]);
+-    setLessonsError("");
+-    setLessonsUserId(user.uid);
+-    setLessonsLoading(true);
+     setVivaLoading(true);
+-
+-    void loadLessonHistory(path => readUrologicsJson(path, user, historyController.signal))
+-      .then((history) => {
+-        if (active) setLessons(history);
+-      })
+-      .catch(() => {
+-        if (active) setLessonsError("Your learning history is temporarily unavailable.");
+-      })
+-      .finally(() => { if (active) setLessonsLoading(false); });
+-
+     // Viva cases
+     fetch(appPath("/api/urologics/viva-cases"), {
+       headers: { Authorization: `Bearer ${user.idToken}` },
+@@ -166,14 +143,14 @@
+ 
+     return () => {
+       active = false;
+-      historyController.abort();
++
+     };
+   }, [user]);
+ 
+   // ── Quiz submit ───────────────────────────────────────────────────────────
+   async function submitQuiz() {
+     if (!user?.idToken) {
+-      window.location.assign("/login?mode=login&redirect=%2Fweb");
++      window.location.assign("/web/login?mode=login&redirect=%2Fweb");
+       return;
+     }
+     if (selectedOption === null) {
+@@ -215,19 +192,18 @@
+     <main className="urologics-shell overview-experience">
+       <div className="overview-container">
+         <UrologicsHeader current="Overview" product="Platform" tag="AI Viva, Mocks, and Grand Mocks" />
+-        {/* <OverviewMobileNav /> */}
+         <section className="overview-content" aria-label="Your learning overview">
+-          <ExamScheduleBanner />
+           <div className="overview-greeting">
+             <div>
+-              <h1>{greeting}, {firstName}</h1>
+-              <p className="overview-intro">Pick up where you left off, or try today&apos;s question.</p>
++              <h1>{greeting}{user && firstName ? ", "+firstName : ""}</h1>
+             </div>
+             {now && <time dateTime={now.toISOString()} className="overview-date">
+               {now.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}
+             </time>}
+           </div>
+           <CompleteProfilePrompt />
++          {authLoading ? <div className="mb-4 h-64 animate-pulse rounded-3xl bg-[var(--accent-soft)]"/> : user ? <StudyDesk key={user.uid}/> : null}
++          <ExamScheduleBanner />
+           <PayPalRepaymentReminders />
+           <div className="overview-feature-grid">
+             <AnnouncementsPanel announcements={announcements} onImagePreview={setPreviewImage} />
+@@ -243,16 +219,8 @@
+               onImagePreview={setPreviewImage}
+             />
+           </div>
++
+           <div className="overview-section-gap">
+-            <LessonHistorySection
+-              lessons={user?.uid === lessonsUserId ? lessons : []}
+-              loading={authLoading || Boolean(user && (lessonsLoading || user.uid !== lessonsUserId))}
+-              isLoggedIn={Boolean(user)}
+-              hasPurchasedCourses={user?.tier === "paid" && Boolean(user.activeCourseIds?.length)}
+-              error={user?.uid === lessonsUserId ? lessonsError : ""}
+-            />
+-          </div>
+-          <div className="overview-section-gap">
+             <TestsTabSection
+               mocks={mocks}
+               vivaCases={vivaCases}
+@@ -269,7 +237,6 @@
+             </div>
+             <Link href="/ai-viva/cases" className="overview-viva-link">Start practice <ArrowUpRight size={17} aria-hidden="true" /></Link>
+           </aside>
+-          <p className="overview-footer-note">A little progress, every day. Your next step starts here.</p>
+         </section>
+       </div>
+       {previewImage && (
+diff --git a/app/plans/page.tsx b/app/plans/page.tsx
+--- a/app/plans/page.tsx
++++ b/app/plans/page.tsx
+@@ -113,7 +113,7 @@
+     <main className="pricing-experience min-h-screen overflow-x-hidden bg-cyan-50 text-[#071014]">
+       <div className="mx-auto w-full max-w-[1400px] px-3 pb-16 sm:px-6 lg:px-8">
+         <UrologicsHeader current="Plans" product="Plans" tag="Membership & access" />
+-        <header className="mb-10 mt-10 max-w-4xl sm:mb-14"><p className="text-sm font-semibold uppercase tracking-[0.22em] text-[#0f7896]">Plans & Pricing</p><h1 className="mt-4 text-4xl font-semibold tracking-[-0.05em] text-[#071014] sm:text-6xl">Urologics FRCS Plans</h1><p className="mt-5 max-w-2xl text-base leading-7 text-[#071014]/60">Choose the access that fits your preparation, apply an eligible offer, and continue to secure payment.</p></header>
++        <header className="my-6"><h1 className="text-3xl font-semibold tracking-tight text-[var(--text-primary)]">FRCS plans</h1></header>
+         {loading ? <div className="space-y-5" aria-label="Loading pricing plans">{[0, 1, 2].map((item) => <div key={item} className="h-32 animate-pulse rounded-[28px] border border-[#0f7896]/10 bg-white" />)}</div>
+         : error ? <div className="mx-auto max-w-xl rounded-[28px] border border-rose-200 bg-white p-8 text-center"><p className="font-semibold text-rose-700">Plans could not be loaded</p><p className="mt-2 text-sm text-rose-600">{error}</p><button type="button" onClick={() => void loadPlans()} className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#0f7896] px-5 py-3 text-sm font-semibold text-white"><RefreshCw className="h-4 w-4" />Try again</button></div>
+         : groups.length === 0 ? <div className="rounded-[28px] border border-[#0f7896]/12 bg-white p-10 text-center text-[#071014]/60">No plans are available right now. Please check back soon.</div>
+diff --git a/app/user/page.tsx b/app/user/page.tsx
+--- a/app/user/page.tsx
++++ b/app/user/page.tsx
+@@ -56,7 +56,7 @@
+             <section className="account-panel account-login">
+               <h1>Your account</h1>
+               <p>Sign in to manage your profile and access.</p>
+-              <a href="https://urologics.co.uk/login?mode=login" className="account-button account-button-primary">Sign in</a>
++              <a href="/web/login?mode=login" className="account-button account-button-primary">Sign in</a>
+             </section>
+           ) : <AccountContent key={user.uid} />}
+         </div>
+diff --git a/components/SavedItems.tsx b/components/SavedItems.tsx
+--- a/components/SavedItems.tsx
++++ b/components/SavedItems.tsx
+@@ -9,7 +9,7 @@
+ import {getStoredAuth,refreshStoredAuth} from "@/lib/urologics-auth";
+ 
+ export const labels = {video:"Video","quiz-question":"Quiz Question","mock-question":"Mock Question","viva-case":"AI Viva"};
+-export type Saved = {id:string;type:keyof typeof labels;targetId:string;parentId?:string;title:string};
++export type Saved = {notes?:string|null;id:string;type:keyof typeof labels;targetId:string;parentId?:string;title:string};
+ export const base="/api/urologics/learning/";
+ const path=base+"me/bookmarks";
+ 
+@@ -30,6 +30,13 @@
+       const stored=getStoredAuth();
+       let account=stored?.uid===user.uid?stored:user;
+       if(account.expiresAt<=Date.now()+60000) account=await refreshStoredAuth(account);
++      if(saved && type==="video"){
++        const current=await readUrologicsJson<{items:Saved[]}>(path,user);
++        if(current.items.find(row=>row.id===saved.id)?.notes!==saved.notes){
++          client.setQueryData(accountQueryKey(user.uid,path),current);
++          throw Error("Bookmark changed");
++        }
++      }
+       const send=()=>fetch(appPath(base+"bookmarks"+(saved?"/"+encodeURIComponent(saved.id):"")),{
+         method:saved?"DELETE":"POST",
+         headers:{Authorization:"Bearer "+account.idToken,"Content-Type":"application/json"},
+@@ -46,7 +53,7 @@
+   return <button type="button" disabled={items.isPending || change.isPending}
+     aria-label={(saved?"Remove bookmark: ":"Bookmark: ")+(title || labels[type])} aria-pressed={!!saved}
+     onKeyDown={e=>e.stopPropagation()}
+-    onClick={e=>{e.stopPropagation();if(items.isError) void items.refetch();else change.mutate()}}
++    onClick={e=>{e.stopPropagation();if(items.isError) void items.refetch();else if(!saved?.notes || confirm("Remove this bookmark and all its notes?")) change.mutate()}}
+     className="inline-grid size-10 shrink-0 place-items-center rounded-full text-[var(--accent-strong)] hover:bg-[var(--accent-soft)] disabled:opacity-50">
+     <Bookmark size={18} fill={saved?"currentColor":"none"}/>
+   </button>;
+diff --git a/components/ai-viva/AuthenticatedVivaSessionLoader.tsx b/components/ai-viva/AuthenticatedVivaSessionLoader.tsx
+--- a/components/ai-viva/AuthenticatedVivaSessionLoader.tsx
++++ b/components/ai-viva/AuthenticatedVivaSessionLoader.tsx
+@@ -111,7 +111,7 @@
+             Please login to access this AI Viva session.
+           </p>
+           <Button asChild className="mt-6 rounded-full bg-[#0f7896] text-white hover:bg-[#0b6078]">
+-            <a href="https://urologics.co.uk/login?mode=login">Login</a>
++            <a href="/web/login?mode=login">Login</a>
+           </Button>
+         </section>
+       </main>
+diff --git a/components/auth/AuthProvider.tsx b/components/auth/AuthProvider.tsx
+--- a/components/auth/AuthProvider.tsx
++++ b/components/auth/AuthProvider.tsx
+@@ -21,7 +21,6 @@
+ import { usePathname } from "next/navigation";
+ import { EmailVerificationScreen } from "./EmailVerificationScreen";
+ 
+-const UROLOGICS_HOME_URL = "https://urologics.co.uk";
+ 
+ type AuthContextValue = {
+   user: UrologicsUser | null;
+@@ -140,7 +139,7 @@
+     void fetch(appPath("/api/urologics/session"), { method: "DELETE" });
+     clearStoredAuth();
+     setUser(null);
+-    window.location.assign(UROLOGICS_HOME_URL);
++    window.location.assign(appPath("/login"));
+   }, []);
+ 
+   const value = useMemo(
+diff --git a/components/auth/AuthStatus.tsx b/components/auth/AuthStatus.tsx
+--- a/components/auth/AuthStatus.tsx
++++ b/components/auth/AuthStatus.tsx
+@@ -33,7 +33,7 @@
+   if (!user) {
+     return (
+       <a
+-        href="https://urologics.co.uk/login?mode=login"
++        href="/web/login?mode=login"
+         className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-text)] transition hover:bg-[var(--accent-hover)]"
+       >
+         Login
+diff --git a/components/brand/UrologicsBrand.tsx b/components/brand/UrologicsBrand.tsx
+--- a/components/brand/UrologicsBrand.tsx
++++ b/components/brand/UrologicsBrand.tsx
+@@ -22,7 +22,8 @@
+     <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+       <Image
+         src={appPath("/logo.png")}
+-        alt="Urologics"
++        alt=""
++        loading="eager"
+         width={44}
+         height={44}
+         className="h-10 w-10 shrink-0 object-contain sm:h-11 sm:w-11"
+diff --git a/components/brand/UrologicsHeader.tsx b/components/brand/UrologicsHeader.tsx
+--- a/components/brand/UrologicsHeader.tsx
++++ b/components/brand/UrologicsHeader.tsx
+@@ -62,13 +62,13 @@
+   return (
+     <>
+       <header
+-        className={`fixed inset-x-0 top-2 z-50 mx-auto w-full max-w-7xl px-3 transition-all duration-500 ease-in-out sm:top-3 sm:px-6 ${
++        className={`fixed inset-x-0 top-2 z-50 mx-auto w-full max-w-7xl px-3 transition-transform duration-200 ease-in-out sm:top-3 sm:px-6 ${
+           showHeader || menuOpen ? "translate-y-0 opacity-100" : "-translate-y-[130%] opacity-0"
+         }`}
+       >
+         <div className="urologics-header flex items-center justify-between gap-2 rounded-[28px] px-3 py-2.5 backdrop-blur-xl sm:gap-3 sm:rounded-full sm:px-5 sm:py-3 md:px-6">
+           <UrologicsBrand product={product} tag={tag} />
+-          <div className="hidden w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center md:flex">
++          <div className="hidden w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center xl:flex">
+             <UrologicsNav current={current} />
+             <div className="flex justify-end gap-2">
+               <ThemeToggle />
+@@ -80,7 +80,7 @@
+             aria-label="Toggle navigation"
+             aria-expanded={menuOpen}
+             onClick={() => setMenuOpen((current) => !current)}
+-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--accent-strong)] shadow-[0_10px_24px_var(--shadow-soft)] sm:h-11 sm:w-11 md:hidden"
++            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--accent-strong)] shadow-[0_10px_24px_var(--shadow-soft)] sm:h-11 sm:w-11 xl:hidden"
+           >
+             <span
+               className={`absolute h-0.5 w-5 rounded-full bg-current transition ${
+@@ -103,9 +103,9 @@
+         <div
+           aria-hidden={!menuOpen}
+           inert={!menuOpen}
+-          className={`mt-2 rounded-[28px] border border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_18px_46px_var(--shadow-soft)] transition-all duration-300 md:hidden ${
++          className={`mt-2 rounded-[28px] border border-[var(--border)] bg-[var(--surface-raised)] shadow-[0_18px_46px_var(--shadow-soft)] transition-all duration-300 xl:hidden ${
+             menuOpen
+-              ? "max-h-[520px] overflow-visible opacity-100"
++              ? "max-h-[75dvh] overflow-y-auto opacity-100"
+               : "max-h-0 overflow-hidden opacity-0"
+           }`}
+         >
+diff --git a/components/courses/CoursePage.tsx b/components/courses/CoursePage.tsx
+--- a/components/courses/CoursePage.tsx
++++ b/components/courses/CoursePage.tsx
+@@ -53,7 +53,7 @@
+                   <SaveItem type="video" targetId={selected.id} title={selected.title} />
+         </div>}
+         <button type="button" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} className="mb-5 flex min-h-12 w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 text-sm font-semibold lg:hidden"><ListVideo size={18} className="text-[var(--accent-strong)]" />Lesson contents<span className="ml-auto text-xs font-normal text-[var(--text-secondary)]">{history.isError || (!!user && history.isPending) ? "—" : completed} / {section.videos.length}</span><ChevronRight size={16} /></button>
+-        {selected && isUnlocked(selected) && user ? <LessonTests key={selected.id} videoId={selected.id}>
++        {selected && isUnlocked(selected) && user ? <LessonTests key={user.uid+":"+selected.id} title={selected.title} showNotes={search.get("at")!==null} videoId={selected.id}>
+           <Certificates courseVideoIds={section.videos.map(video => video.id)} completedLessons={completed} totalLessons={section.videos.length} progressUnavailable={history.isError || (!!user && history.isPending)} />
+         </LessonTests> : null}
+       </div>
+diff --git a/components/courses/LessonTests.tsx b/components/courses/LessonTests.tsx
+--- a/components/courses/LessonTests.tsx
++++ b/components/courses/LessonTests.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ import { useState, type ReactNode } from "react";
++import VideoNotes from "./VideoNotes";
+ import Link from "next/link";
+ import { useQuery } from "@tanstack/react-query";
+ import { ArrowRight, ClipboardList } from "lucide-react";
+@@ -19,9 +20,10 @@
+     queryFn:({signal})=>readUrologicsJson<Lesson>(path,user,signal)});
+ }
+ 
+-export default function LessonTests({videoId,children}:{videoId:string;children:ReactNode}) {
++export default function LessonTests({videoId,title,showNotes,children}:{videoId:string;title:string;showNotes?:boolean;children:ReactNode}) {
+   const {user}=useAuth();
+-  const [tab,setTab]=useState<string>();
++  const [tab,setTab]=useState<string | undefined>(showNotes?"Notes":undefined);
++  const [openedNotes,setOpenedNotes]=useState(!!showNotes);
+   const lesson=useLessonCourse(videoId);
+   const keys=lesson.data?.tests ?? [];
+   const catalog=useQuery({
+@@ -39,12 +41,13 @@
+   const rows=catalog.data?lessonTests(keys,catalog.data.events,catalog.data.questions):[];
+   const active=tab ?? (lesson.data && !keys.length?"Certificates":"Tests");
+   return <>
+-    <div className="flex gap-3 border-b border-[var(--border)]">
+-      {["Tests","Certificates"].map(t=><button key={t} type="button" aria-pressed={active===t}
++    <div className="flex gap-1 overflow-x-auto border-b border-[var(--border)]">
++      {["Tests","Certificates","Notes"].map(t=><button key={t} type="button" aria-pressed={active===t}
+         className="min-h-11 border-b-2 border-transparent px-3 text-sm font-semibold text-[var(--text-secondary)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent-strong)]"
+-        onClick={()=>setTab(t)}>{t}</button>)}
++        onClick={()=>{if(t==="Notes")setOpenedNotes(true);setTab(t)}}>{t}</button>)}
+     </div>
+-    {active==="Certificates"?children:
++    <div hidden={active!=="Notes"}>{openedNotes ? <VideoNotes videoId={videoId} title={title}/> : null}</div>
++    {active==="Notes"?null:active==="Certificates"?children:
+       lesson.isError || (keys.length>0 && catalog.isError) ? <button className="my-5 underline" onClick={()=>void (lesson.isError?lesson:catalog).refetch()}>Retry tests</button> :
+       lesson.isPending || (keys.length>0 && catalog.isPending) ? <p role="status" className="py-5">Loading tests…</p> :
+       !rows.length ? <p className="py-5 text-sm text-[var(--text-secondary)]">No tests available for this lesson.</p> :
+diff --git a/components/courses/LoginRequiredPanel.tsx b/components/courses/LoginRequiredPanel.tsx
+--- a/components/courses/LoginRequiredPanel.tsx
++++ b/components/courses/LoginRequiredPanel.tsx
+@@ -11,7 +11,7 @@
+         <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-[#071014]/65">
+           Sign in to load your course videos.
+         </p>
+-        <a href="https://urologics.co.uk/login?mode=login" className="urologics-button-primary mt-6 inline-flex">
++        <a href="/web/login?mode=login" className="urologics-button-primary mt-6 inline-flex">
+           Login to continue
+         </a>
+       </div>
+diff --git a/components/courses/VideoNotes.tsx b/components/courses/VideoNotes.tsx
+new file mode 100644
+--- /dev/null
++++ b/components/courses/VideoNotes.tsx
+@@ -0,0 +1,88 @@
++"use client";
++import {useState} from "react";
++import {Clock3, Pencil, Plus, Trash2} from "lucide-react";
++import {useQueryClient} from "@tanstack/react-query";
++import toast from "react-hot-toast";
++import {useAuth} from "@/components/auth/AuthProvider";
++import {useSaved,base,type Saved} from "@/components/SavedItems";
++import {decodeNotes,encodeNotes,players,type Note} from "@/lib/video-notes";
++import {accountQueryKey,readUrologicsJson} from "@/lib/client/urologicsQuery";
++import {writeStudentJson} from "@/lib/client/writeStudentJson";
++import {formatTime} from "./videoUtils";
++
++const action="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-4 text-sm font-semibold text-[var(--accent-strong)]";
++export default function VideoNotes({videoId,title}:{videoId:string;title:string}){
++  const {user}=useAuth();
++  const saved=useSaved();
++  const client=useQueryClient();
++  const [draft,setDraft]=useState<Note>();
++  const [busy,setBusy]=useState(false);
++  const item=saved.data?.items.find(row=>row.type==="video" && row.targetId===videoId);
++  const {legacy,entries}=decodeNotes(item?.notes);
++  const time=()=>{
++    const now=players.get(videoId)?.time();
++    if(now==null || !Number.isFinite(now)){toast.error("Wait for the video to load");return}
++    return Math.floor(now);
++  };
++  function begin(){
++    const start=time();
++    if(start!=null)setDraft({id:crypto.randomUUID(),start,text:""});
++  }
++  async function persist(note:Note,remove=false){
++    if(!user || busy)return;
++    setBusy(true);
++    try{
++      const path=base+"me/bookmarks";
++      const key=accountQueryKey(user.uid,path);
++      const fresh=await readUrologicsJson<{items:Saved[]}>(path,user);
++      const prior=fresh.items.find(row=>row.type==="video" && row.targetId===videoId);
++      if(prior?.notes!==item?.notes || prior?.id!==item?.id){
++        client.setQueryData(key,fresh);
++        toast.error("Notes changed. Review before saving.");
++        return;
++      }
++      const rows=entries.filter(row=>row.id!==note.id);
++      if(!remove)rows.push({...note,text:note.text.trim()});
++      const notes=encodeNotes(legacy,rows);
++      const result=await writeStudentJson<{bookmark:Saved}>(base+"bookmarks",{
++        type:"video",targetId:videoId,title:prior?.title || title,parentId:prior?.parentId,notes,
++      },user);
++      await client.cancelQueries({queryKey:key});
++      const items=[result.bookmark,...fresh.items.filter(row=>row.id!==result.bookmark.id)];
++      client.setQueryData(key,{items,count:items.length});
++      setDraft(undefined);
++      toast.success(remove?"Note removed":"Note saved");
++    }catch{toast.error("Could not save. Try again.")}finally{setBusy(false)}
++  }
++  if(saved.isError)return <button className={action} onClick={()=>void saved.refetch()}>Retry notes</button>;
++  if(saved.isPending)return <div className="mt-3 h-16 animate-pulse rounded-xl bg-[var(--accent-soft)]"/>;
++  return <div className="space-y-3 py-4">
++    {!draft?<button className={action} onClick={begin}><Plus size={17}/>Note at current time</button>:
++      <form className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4" onSubmit={e=>{e.preventDefault();if(draft.text.trim())void persist(draft)}}>
++        <div className="flex flex-wrap items-center gap-3 text-sm">
++          <Clock3 size={16}/><span className="font-semibold tabular-nums">{formatTime(draft.start)}{draft.end!=null?" – "+formatTime(draft.end):""}</span>
++          <button type="button" disabled={busy} className={action} onClick={()=>{
++            if(draft.end!=null){setDraft({...draft,end:undefined});return}
++            const end=time();
++            if(end!=null && end>draft.start)setDraft({...draft,end});
++            else if(end!=null)toast.error("Move past the start time");
++          }}>{draft.end!=null?"Clear end":"Mark end"}</button>
++        </div>
++        <textarea autoFocus disabled={busy} aria-label="Video note" maxLength={3000} rows={3} placeholder="Write a note" className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-3" value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/>
++        <div className="flex justify-end gap-4 text-sm"><button type="button" disabled={busy} onClick={()=>setDraft(undefined)}>Cancel</button>
++        <button disabled={busy || !draft.text.trim()} className="rounded-full bg-[var(--accent)] px-5 py-2 font-semibold text-[var(--accent-text)] disabled:opacity-50">{busy?"Saving…":"Save note"}</button></div>
++      </form>}
++    {legacy && <p className="whitespace-pre-wrap">{legacy}</p>}
++    {entries.map(note=><div key={note.id} className="flex items-start gap-2 border-b border-[var(--border)] pb-3">
++      <button className="min-w-0 flex-1 text-left" onClick={()=>{
++        const player=players.get(videoId);
++        if(player)player.seek(note.start);else toast.error("Video unavailable");
++      }}>
++        <span className="text-sm font-semibold tabular-nums text-[var(--accent-strong)]">{formatTime(note.start)}{note.end!=null?" – "+formatTime(note.end):""}</span>
++        <p className="whitespace-pre-wrap break-words">{note.text}</p>
++      </button>
++      <button className="p-3" disabled={busy || !!draft} aria-label="Edit note" onClick={()=>setDraft(note)}><Pencil size={16}/></button>
++      <button className="p-3" disabled={busy || !!draft} aria-label="Delete note" onClick={()=>{if(confirm("Delete this note?"))void persist(note,true)}}><Trash2 size={16}/></button>
++    </div>)}
++  </div>;
++}
+diff --git a/components/courses/types.ts b/components/courses/types.ts
+--- a/components/courses/types.ts
++++ b/components/courses/types.ts
+@@ -1,4 +1,5 @@
+ export type VideoAccess = {
++  courseIds?: string[];
+   allowed: boolean;
+   mode?: "full" | "preview" | "locked";
+   reason?: string | null;
+diff --git a/components/courses/useLessonProgress.ts b/components/courses/useLessonProgress.ts
+--- a/components/courses/useLessonProgress.ts
++++ b/components/courses/useLessonProgress.ts
+@@ -1,3 +1,4 @@
++import {players,initialPosition} from "@/lib/video-notes";
+ import { useEffect, useRef, type RefObject } from "react";
+ import { useQueryClient } from "@tanstack/react-query";
+ import { useAuth } from "@/components/auth/AuthProvider";
+@@ -5,7 +6,7 @@
+ import { writeStudentJson } from "@/lib/client/writeStudentJson";
+ import { VIDEO_PROGRESS_PATH, type LessonProgress, type ProgressResponse } from "./courseProgress";
+ 
+-type YouTubePlayer = {getCurrentTime():number; getDuration():number; getPlayerState():number};
++type YouTubePlayer = {seekTo(seconds:number,allow:boolean):void;getCurrentTime():number; getDuration():number; getPlayerState():number};
+ type YouTubeApi = {Player: new (frame:HTMLIFrameElement,options:object)=>YouTubePlayer};
+ type YouTubeWindow = Window & {YT?:YouTubeApi;onYouTubeIframeAPIReady?:()=>void};
+ let apiPromise:Promise<YouTubeApi>|undefined;
+@@ -44,7 +45,7 @@
+     let player: YouTubePlayer | undefined;
+     let restoredPosition = false;
+     function publish(row: LessonProgress) {
+-      queries.setQueryData<ProgressResponse>(key, previous => ({ ...previous, items: [...(previous?.items || []).filter(item => item.videoId !== videoId), row] }));
++      queries.setQueryData<ProgressResponse>(key, previous => ({ ...previous, items: [row,...(previous?.items || []).filter(item => item.videoId !== videoId)] }));
+     }
+     function save(ended = false) {
+       if (!account?.email || !length || done) return;
+@@ -83,14 +84,25 @@
+     function restorePosition() {
+       if (restoredPosition || !node || !Number.isFinite(node.duration)) return;
+       const saved = cached();
+-      console.debug("COURSE_RESUME", videoId, node.duration, saved);
+       restoredPosition = true;
+-      if (saved && !saved.completed && saved.lastPositionSeconds > 0) node.currentTime = Math.min(saved.lastPositionSeconds, Math.max(0, node.duration - 1));
++      const target=initialPosition(window.location.search,videoId,saved);
++      if(target>0)node.currentTime=Math.min(target,Math.max(0,node.duration-1));
++      players.set(videoId,{time:()=>node.currentTime,seek:seconds=>{
++        node.currentTime=Math.min(seconds,Math.max(0,node.duration-1));
++        lastPosition=node.currentTime;
++      }});
+       lastPosition = node?.currentTime || 0;
+     }
+     if (frame.current) {
+       const current = frame.current;
+-      void youtubeApi().then(api => { if (active) player = new api.Player(current, { events: { onStateChange: ({ data }: { data: number }) => { if (active && data === 0) sample(true); if (active && data === 2) { sample(); save(); } } } }); }).catch(() => {});
++      void youtubeApi().then(api => { if (active) player = new api.Player(current, { events: { onReady:()=>{
++        if(!active || !player)return;
++        const yt=player;
++        const seek=(t:number)=>{lastPosition=t;yt.seekTo(t,true)};
++        players.set(videoId,{time:()=>yt.getCurrentTime(),seek});
++        const target=initialPosition(window.location.search,videoId,cached());
++        if(target>0)seek(target);
++      },onStateChange: ({ data }: { data: number }) => { if (active && data === 0) sample(true); if (active && data === 2) { sample(); save(); } } } }); }).catch(() => {});
+     }
+     const onEnd = () => sample(true);
+     const onPause = () => { sample(); save(); };
+@@ -101,7 +113,7 @@
+     node?.addEventListener("pause", onPause);
+     const timer = window.setInterval(() => sample(!!node?.ended || player?.getPlayerState?.() === 0), 1000);
+     return () => {
+-      active = false; clearInterval(timer);
++      active = false; clearInterval(timer); players.delete(videoId);
+       node?.removeEventListener("loadedmetadata", restorePosition);
+       node?.removeEventListener("durationchange", restorePosition);
+       node?.removeEventListener("ended", onEnd); node?.removeEventListener("pause", onPause);
+diff --git a/components/overview/OverviewMobileNav.tsx b/components/overview/OverviewMobileNav.tsx
+--- a/components/overview/OverviewMobileNav.tsx
++++ b/components/overview/OverviewMobileNav.tsx
+@@ -1,10 +1,10 @@
+ "use client";
+ 
+-import { BookOpen, ClipboardList, House, Mic, Sparkles } from "lucide-react";
++import { Bookmark, BookOpen, ClipboardList, House, Mic, Sparkles } from "lucide-react";
+ import Link from "next/link";
+ import { NAV_ITEMS } from "@/components/brand/UrologicsNav";
+ 
+-const icons = [House, BookOpen, Mic, ClipboardList, Sparkles];
++const icons = [House, BookOpen, Bookmark, Mic, ClipboardList, Sparkles];
+ 
+ export default function OverviewMobileNav() {
+   return (
+diff --git a/components/overview/StudyDesk.tsx b/components/overview/StudyDesk.tsx
+new file mode 100644
+--- /dev/null
++++ b/components/overview/StudyDesk.tsx
+@@ -0,0 +1,81 @@
++"use client";
++
++import Link from "next/link";
++import {useState} from "react";
++import {ArrowRight, BookMarked, CheckCheck, Clock3, Play, Video} from "lucide-react";
++import {useQuery} from "@tanstack/react-query";
++import {useAuth} from "@/components/auth/AuthProvider";
++import {accountQueryKey,readUrologicsJson} from "@/lib/client/urologicsQuery";
++import {VIDEO_PROGRESS_PATH,lessonPercent,type ProgressResponse} from "@/components/courses/courseProgress";
++import type {VideoLibraryResponse} from "@/components/courses/types";
++import {studyPlan} from "@/lib/study";
++import {formatTime} from "@/components/courses/videoUtils";
++import {useSaved} from "@/components/SavedItems";
++
++type Session={id:string;courseId:string;batchName:string;name:string;startsAt:string;endsAt:string;zoomUrl?:string};
++function useData<T>(path:string,poll?:number){
++  const {user}=useAuth();
++  return useQuery({queryKey:accountQueryKey(user?.uid,path),enabled:!!user,
++    queryFn:({signal})=>readUrologicsJson<T>(path,user,signal),refetchInterval:poll,staleTime:15000});
++}
++const link="inline-flex items-center gap-1 text-sm font-semibold text-[var(--accent-strong)]";
++const panel="rounded-[26px] border border-[var(--border)] bg-[var(--surface-raised)] p-5 sm:p-6";
++export default function StudyDesk(){
++  const library=useData<VideoLibraryResponse>("/api/urologics/videos/library");
++  const progress=useData<ProgressResponse>(VIDEO_PROGRESS_PATH);
++  const schedule=useData<{classes:Session[]}>("/api/urologics/learning/me/live-classes",30000);
++  const saved=useSaved();
++  const [expanded,setExpanded]=useState(false);
++  if(library.isPending || progress.isPending) return <div role="status" aria-label="Loading your lessons" className="mb-5 h-64 animate-pulse rounded-3xl bg-[var(--accent-soft)]"/>;
++  const {recent,focus,completed,minutes}=studyPlan(library.data?.sections??[],progress.data?.items??[]);
++  const current=recent.find(row=>row.video.id===focus?.video.id)?.progress;
++  const percent=Math.round(lessonPercent(current));
++  const next=schedule.data?.classes.find(c=>Date.parse(c.endsAt)>Date.now());
++  const start=next && new Date(next.startsAt);
++  const live=start && start.getTime()<=Date.now();
++  const today=start?.toDateString()===new Date().toDateString();
++  const time=(date:Date)=>date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
++  const history=recent.filter(row=>row.video.id!==focus?.video.id);
++  const failed=library.isError||progress.isError;
++  return <section className="mb-5 space-y-4">
++    <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
++      <div className="relative isolate flex min-h-60 flex-col justify-between overflow-hidden rounded-[26px] bg-[#082f39] p-6 text-white sm:p-8">
++        <svg aria-hidden="true" viewBox="0 0 300 300" className="pointer-events-none absolute -right-20 -top-12 -z-10 h-96 text-teal-300 opacity-25">
++          {Array.from({length:23},(_,i)=><ellipse key={i} cx="168" cy="150" rx={72+i*3} ry={130-i*2} fill="none" stroke="currentColor" strokeWidth=".8" transform={"rotate("+i*5+" 150 150)"}/>)}
++        </svg>
++        <p className="text-xs font-bold uppercase tracking-[.16em] text-teal-200">{failed?"Learning history":current?.completed?"Review":current?"Continue learning":"Up next"}</p>
++        <div className="my-5 max-w-lg">
++          <h2 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">{failed?"Progress unavailable":focus?.video.title || "Find your first lesson"}</h2>
++          {!failed && focus && <p className="mt-2 text-sm text-teal-50/80">{focus.section.title}</p>}
++        </div>
++        {failed?<button className="self-start underline" onClick={()=>{void library.refetch();void progress.refetch()}}>Retry</button>:
++        <div className="flex flex-wrap items-center gap-5">
++          <Link href={focus?.href || "/courses"} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-teal-200 px-5 text-sm font-semibold text-[#072b34] hover:bg-teal-100"><Play size={15} fill="currentColor"/>
++            {!focus?"Browse courses":current?.completed?"Review lesson":current && current.lastPositionSeconds>0?"Resume at "+formatTime(current.lastPositionSeconds):"Start lesson"}</Link>
++          {current && <div className="flex min-w-28 flex-1 items-center gap-3 text-sm tabular-nums">
++            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/20"><div className="h-full bg-teal-200" style={{width:percent+"%"}}/></div>{percent}%
++          </div>}
++        </div>}
++      </div>
++      <div className={panel+" flex flex-col justify-between gap-5"}>
++        <div className="flex items-center justify-between"><h2 className="font-semibold">Your progress</h2><Link href="/my-space" className={link}>My Space <ArrowRight size={15}/></Link></div>
++        <div className="grid grid-cols-3 gap-2">
++          {([[CheckCheck,failed?"–":completed,"Completed"],[Clock3,failed?"–":minutes>=60?Math.floor(minutes/60)+"h "+minutes%60+"m":minutes+"m","Watched"],[BookMarked,saved.data?.items.length??"–","Saved"]] as const).map(([Icon,value,label])=>
++            <div key={label}><Icon className="mb-2 text-[var(--accent-strong)]" size={18}/><strong className="block text-xl tabular-nums">{value}</strong><span className="text-xs text-[var(--text-secondary)]">{label}</span></div>)}
++        </div>
++        <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
++          {next && start?<><div><p className={link}><Video size={16}/>{live?"Live now":today?"Today":start.toLocaleDateString(undefined,{day:"numeric",month:"short"})} · {time(start)}</p><h3 className="font-semibold">{next.name}</h3><p className="text-xs text-[var(--text-secondary)]">{next.batchName}</p></div>
++          {(today||live)&&next.zoomUrl?.startsWith("https://")?<a className="shrink-0 rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-text)]" href={next.zoomUrl} target="_blank" rel="noopener noreferrer">Join now</a>:<Link className={link} href="/my-space">Schedule</Link>}</>:
++          <Link className={link} href="/my-space"><BookMarked size={16}/>Saved items &amp; notes <ArrowRight size={14}/></Link>}
++        </div>
++      </div>
++    </div>
++    {history.length>0 && <div className={panel}>
++      <div className="mb-3 flex justify-between"><h2 className="font-semibold">Recent lessons</h2>{history.length>3 && <button className={link} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?"Show less":"View history"}</button>}</div>
++      <div className="grid gap-3 md:grid-cols-3">{(expanded?history:history.slice(0,3)).map(row=>
++        <Link key={row.video.id} href={row.href} className="flex items-center gap-3 rounded-2xl bg-[var(--accent-soft)] p-4">
++          <Play className="shrink-0 text-[var(--accent-strong)]" size={17}/><div><h3 className="line-clamp-2 text-sm font-semibold">{row.video.title}</h3><p className="text-xs text-[var(--text-secondary)]">{row.progress.completed?"Completed":Math.round(lessonPercent(row.progress))+"% watched"}</p></div>
++        </Link>)}</div>
++    </div>}
++  </section>;
++}
+diff --git a/components/theme/ThemeToggle.tsx b/components/theme/ThemeToggle.tsx
+--- a/components/theme/ThemeToggle.tsx
++++ b/components/theme/ThemeToggle.tsx
+@@ -8,7 +8,8 @@
+ 
+ function getInitialTheme() {
+   if (typeof window === "undefined") return "light";
+-  const stored = window.localStorage.getItem(STORAGE_KEY);
++  let stored;
++  try {stored = window.localStorage.getItem(STORAGE_KEY)} catch {return document.body.classList.contains("dark")?"dark":"light"}
+   if (stored === "dark" || stored === "light") return stored;
+   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+ }
+@@ -27,7 +28,7 @@
+   const theme = useSyncExternalStore(subscribeTheme, getInitialTheme, () => "light");
+ 
+   useEffect(() => {
+-    document.body.classList.toggle("dark", theme === "dark");
++    document.body.classList.toggle("dark", getInitialTheme() === "dark");
+   }, [theme]);
+   return theme;
+ }
+@@ -37,7 +38,7 @@
+ 
+   function toggleTheme() {
+     const nextTheme = theme === "dark" ? "light" : "dark";
+-    window.localStorage.setItem(STORAGE_KEY, nextTheme);
++    try {window.localStorage.setItem(STORAGE_KEY, nextTheme)} catch {}
+     document.body.classList.toggle("dark", nextTheme === "dark");
+     window.dispatchEvent(new Event(THEME_CHANGED_EVENT));
+   }
+diff --git a/deploy-personalized.sh b/deploy-personalized.sh
+new file mode 100644
+--- /dev/null
++++ b/deploy-personalized.sh
+@@ -0,0 +1,22 @@
++#!/usr/bin/env bash
++# Run in the personalized checkout in Cloud Shell.
++set -euo pipefail
++cd "$(dirname "$0")"
++[[ "$(git branch --show-current)" == personalized ]] || { echo 'Switch to personalized first.' >&2; exit 1; }
++export VIVA_PROJECT_ID=proud-woods-489814-s6 VIVA_REGION=asia-south1 VIVA_SERVICE=urologics-web-app-v2
++args=(--project="$VIVA_PROJECT_ID" --region="$VIVA_REGION")
++services="$(gcloud run services list "${args[@]}" --format='value(metadata.name)')"
++if ! grep -Fxq "$VIVA_SERVICE" <<<"$services"; then
++  # Keep runtime configuration outside the Docker build context.
++  umask 077
++  spec="$(mktemp /tmp/urologics-preview.XXXXXXXX.yaml)"
++  trap 'rm -f -- "$spec"' EXIT
++  gcloud run services describe urologics-web-app "${args[@]}" --format=json |
++    node scripts/preview-service.mjs >"$spec"
++  gcloud run services replace "$spec" "${args[@]}" --quiet >/dev/null
++  rm -f -- "$spec"
++  trap - EXIT
++fi
++bash deploy.sh
++url="$(gcloud run services describe "$VIVA_SERVICE" "${args[@]}" --format='value(status.url)')"
++printf 'Personalized sign-in: %s/web/login\n' "$url"
+diff --git a/lib/study.ts b/lib/study.ts
+new file mode 100644
+--- /dev/null
++++ b/lib/study.ts
+@@ -0,0 +1,21 @@
++import {courseSlug} from "./course-navigation";
++import type {VideoSection} from "@/components/courses/types";
++import type {LessonProgress} from "@/components/courses/courseProgress";
++
++export function studyPlan(sections:VideoSection[],history:LessonProgress[]){
++  const lessons=sections.flatMap(section=>section.videos.filter(v=>v.access?.mode==="full" || (v.access?.allowed && !v.access.mode))
++    .map(video=>({section,video,href:"/courses/"+encodeURIComponent(courseSlug(section))+"?lesson="+encodeURIComponent(video.id)})));
++  const byId=new Map(lessons.map(row=>[row.video.id,row]));
++  const seen=new Set<string>();
++  const recent=history.flatMap(progress=>{
++    const lesson=byId.get(progress.videoId);
++    if(!lesson || seen.has(progress.videoId))return [];
++    seen.add(progress.videoId);
++    return [{...lesson,progress}];
++  });
++  const unfinished=recent.find(row=>!row.progress.completed);
++  const next=lessons.find(row=>!seen.has(row.video.id) && row.section.id===recent[0]?.section.id)
++    ?? lessons.find(row=>!seen.has(row.video.id));
++  return {recent,focus:unfinished??next??recent[0],completed:recent.filter(row=>row.progress.completed).length,
++    minutes:Math.floor(recent.reduce((sum,row)=>sum+Math.max(0,Number(row.progress.watchedSeconds)||0),0)/60)};
++}
+diff --git a/lib/video-notes.ts b/lib/video-notes.ts
+new file mode 100644
+--- /dev/null
++++ b/lib/video-notes.ts
+@@ -0,0 +1,22 @@
++export type Note={id:string;start:number;end?:number;text:string};
++type Player={time:()=>number;seek:(seconds:number)=>void};
++export const players=new Map<string,Player>();
++export function decodeNotes(raw?:string|null):{legacy:string;entries:Note[]}{
++  if(raw) try{
++    const data=JSON.parse(raw);
++    if(data?.format==="urologics.video.v2" && typeof data.legacy==="string" && Array.isArray(data.entries)
++      && data.entries.every((n:Note)=>n && typeof n.id==="string" && typeof n.text==="string" &&
++        Number.isFinite(n.start) && n.start>=0 && (n.end===undefined || Number.isFinite(n.end) && n.end>n.start)))
++      return {legacy:data.legacy,entries:data.entries};
++  }catch{/* Plain text from an older client. */}
++  return {legacy:raw || "",entries:[]};
++}
++export function encodeNotes(legacy:string,entries:Note[]){
++  return entries.length?JSON.stringify({format:"urologics.video.v2",legacy,entries:[...entries].sort((a,b)=>a.start-b.start)}):legacy;
++}
++export function initialPosition(search:string,id:string,saved?:{completed:boolean;lastPositionSeconds:number}){
++  const params=new URLSearchParams(search);
++  const stamp=params.get("at");
++  if(params.get("lesson")===id && stamp && /^\d{1,7}$/.test(stamp))return Number(stamp);
++  return saved && !saved.completed ? Math.max(0,saved.lastPositionSeconds || 0):0;
++}
+diff --git a/scripts/preview-service.mjs b/scripts/preview-service.mjs
+new file mode 100644
+--- /dev/null
++++ b/scripts/preview-service.mjs
+@@ -0,0 +1,18 @@
++import {readFileSync} from "node:fs";
++
++const source=JSON.parse(readFileSync(0,"utf8"));
++const template=source.spec?.template;
++if(source.metadata?.name!=="urologics-web-app" || template?.spec?.containers?.length!==1 ||
++  !template.spec.containers[0].image || !template.spec.serviceAccountName){
++  throw Error("Unexpected source service. Check the Cloud Run configuration.");
++}
++const annotations=Object.fromEntries(Object.entries(template.metadata?.annotations??{}).filter(([name])=>
++  ["run.googleapis.com/cloudsql-instances","run.googleapis.com/vpc-access-connector","run.googleapis.com/vpc-access-egress",
++    "run.googleapis.com/network-interfaces","run.googleapis.com/execution-environment","autoscaling.knative.dev/maxScale"].includes(name)));
++const secrets=source.metadata.annotations?.["run.googleapis.com/secrets"];
++// Copy runtime settings only. No production traffic tags, domains or IAM grants.
++process.stdout.write(JSON.stringify({
++  apiVersion:"serving.knative.dev/v1",kind:"Service",
++  metadata:{name:"urologics-web-app-v2",annotations:secrets?{"run.googleapis.com/secrets":secrets}:{}},
++  spec:{template:{metadata:{annotations},spec:template.spec}}
++}));
+diff --git a/tests/course-assessments.test.cjs b/tests/course-assessments.test.cjs
+--- a/tests/course-assessments.test.cjs
++++ b/tests/course-assessments.test.cjs
+@@ -34,6 +34,7 @@
+   let score=null, events=[];
+   let keys=["quizzes/q"];
+   const component=load("components/courses/LessonTests.tsx",{
++    "./VideoNotes":{default:()=>null},
+     "@/lib/learning":learning,"@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"abc"}})},
+     "@/lib/client/urologicsQuery":{accountQueryKey:(_,p)=>["urologics","abc",p]},
+     "@tanstack/react-query":{useQuery:({queryKey:[,,queryKey]})=>({data:queryKey==="lesson-assessments"?{events,questions:[q]}:queryKey.includes("lesson-score")?{score,total:10}:{tests:keys}})},
+@@ -57,6 +58,7 @@
+   const {renderToStaticMarkup}=require("react-dom/server");
+   let opts;
+   const lesson=load("components/courses/LessonTests.tsx",{
++    "./VideoNotes":{default:()=>null},
+     "@/lib/learning":learning,"@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"a"}})},
+     "@/lib/client/urologicsQuery":{accountQueryKey:(uid,p)=>["urologics",uid,p]},
+     "@tanstack/react-query":{useQuery:o=>{opts=o;return {data:{course:{title:"Course"}}}}},
+@@ -77,6 +79,7 @@
+   const {renderToStaticMarkup}=require("react-dom/server");
+   const classes=[1,2,3].map(id=>({id,name:"Class "+id,startsAt:new Date(Date.now()-60000).toISOString(),endsAt:new Date(Date.now()+60000).toISOString(),zoomUrl:"https://zoom.us/j/123"}));
+   const page=load("app/my-space/page.tsx",{
++    "@/lib/video-notes":load("lib/video-notes.ts"),"@/components/courses/videoUtils":{formatTime:String},
+     "next/link":{default:"a"},"@/components/brand/UrologicsHeader":{default:()=>null},
+     "@/components/auth/AuthProvider":{useAuth:()=>({user:{uid:"a"}})},
+     "@/components/SavedItems":{base:"/",labels:{video:"Video"},SaveItem:()=>null,useSaved:()=>({data:{items:[{id:"b",type:"video",targetId:"v",title:"RCC"}]}})},
+diff --git a/tests/personalized.test.cjs b/tests/personalized.test.cjs
+new file mode 100644
+--- /dev/null
++++ b/tests/personalized.test.cjs
+@@ -0,0 +1,43 @@
++const test=require("node:test");
++const assert=require("node:assert/strict");
++const fs=require("node:fs");
++const ts=require("typescript");
++function load(file,deps={}){
++  const src=ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:1,target:9}}).outputText;
++  const out={};new Function("exports","require",src)(out,k=>deps[k]??require(k));return out;
++}
++const {studyPlan}=load("lib/study.ts",{"./course-navigation":load("lib/course-navigation.ts")});
++const {initialPosition,decodeNotes,encodeNotes}=load("lib/video-notes.ts");
++test("resume an accessible unfinished lesson and keep history unique",()=>{
++  const sections=[{id:"s",title:"Elite SBA",videos:["v1","v2","v3","v4"].map(id=>({id,access:{mode:id==="v1"?"locked":"full"}}))}];
++  const history=["v1","v2","v3","v3"].map(videoId=>({videoId,watchedSeconds:120,completed:videoId==="v2"}));
++  const plan=studyPlan(sections,history);
++  assert.equal(plan.focus.href,"/courses/elite-sba--s?lesson=v3");
++  assert.equal(plan.completed,1);assert.equal(plan.minutes,4);
++  history[2].completed=true;
++  assert.equal(studyPlan(sections,history).focus.video.id,"v4");
++  assert.equal(studyPlan([],history).focus,undefined);
++});
++test("a timestamp only overrides progress for its own lesson",()=>{
++  const saved={completed:false,lastPositionSeconds:155};
++  assert.equal(initialPosition("?lesson=b&at=7","a",saved),155);
++  assert.equal(initialPosition("?lesson=a&at=0","a",saved),0);
++  assert.equal(initialPosition("?lesson=a&at=200","a",{completed:true}),200);
++  assert.equal(initialPosition("?lesson=a&at=-10","a",saved),155);
++});
++test("point and range notes preserve existing bookmark text",()=>{
++  const a={id:"a",start:22,end:39,text:"RCC"},b={id:"b",start:0,text:"Intro"};
++  assert.deepEqual(decodeNotes(encodeNotes("Old note",[a,b])),{legacy:"Old note",entries:[b,a]});
++  assert.equal(encodeNotes("Old note",[]),"Old note");
++  assert.equal(decodeNotes("plain text").legacy,"plain text");
++});
++test("preview config preserves runtime and secret bindings without production routing",()=>{
++  const spec={serviceAccountName:"account",containers:[{image:"example",env:[{name:"SAMPLE",valueFrom:{secretKeyRef:{name:"demo",key:"1"}}}]}]};
++  const source={metadata:{name:"urologics-web-app"},spec:{template:{spec},traffic:[{revisionName:"prod"}]}};
++  const {spawnSync}=require("node:child_process");
++  const result=spawnSync(process.execPath,["scripts/preview-service.mjs"],{input:JSON.stringify(source),encoding:"utf8"});
++  const preview=JSON.parse(result.stdout);
++  assert.equal(preview.metadata.name,"urologics-web-app-v2");
++  assert.deepEqual(preview.spec.template.spec,spec);
++  assert.equal(preview.spec.traffic,undefined);
++});

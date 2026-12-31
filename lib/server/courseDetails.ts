@@ -48,7 +48,7 @@ export async function courseOptions(id: string, sections: CourseSection[]): Prom
   ]);
   return {
     plans: plans.docs.map(d => ({
-      id: d.id, title: String(d.get("name") || d.id), active: d.get("isActive") !== false,
+      id: d.id, title: String(d.get("name") || d.id), active: d.get("isActive") === true,
       includesCourse: d.get("accessScopes.courseIds")?.includes(id) === true,
     })).sort((a,b) => Number(b.includesCourse) - Number(a.includesCourse) || a.title.localeCompare(b.title)),
     testimonials: testimonials.docs.sort((a,b) => (a.get("sortOrder") || 0) - (b.get("sortOrder") || 0)).map(d => ({

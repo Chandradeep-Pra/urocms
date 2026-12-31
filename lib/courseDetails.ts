@@ -38,22 +38,51 @@ export type CourseOptions = {
   tests: Option[];
 };
 
+export type PlanLink = {id:string; note:string};
+
+function planLinks(details?: Partial<CourseDetails>): PlanLink[] | null {
+  const rows=details?.plans === undefined
+    ? (details?.planId ? [{id:details.planId,note:""}] : []) : details.plans;
+  if (!Array.isArray(rows)) return null;
+  const seen=new Set<string>();
+  const result:PlanLink[]=[];
+  for(const row of rows){
+    if(!row || typeof row.id!=="string" || !row.id.trim() || row.id.includes("/") || seen.has(row.id) ||
+       typeof row.note!=="string" || row.note.length>120) return null;
+    seen.add(row.id);
+    result.push({id:row.id,note:row.note.trim()});
+  }
+  return result;
+}
+
+export function eligiblePlans(links:PlanLink[],courseId:string,docs:{id:string;get:(field:string)=>unknown}[]){
+  const byId=new Map(docs.map(doc=>[doc.id,doc]));
+  return links.flatMap(({id,note})=>{
+    const doc=byId.get(id);
+    const courses=doc?.get("accessScopes.courseIds");
+    if(doc?.get("isActive")!==true || !Array.isArray(courses) || !courses.includes(courseId))return [];
+    return [{id,note,name:String(doc.get("name") || ""),description:String(doc.get("description") || "")}];
+  });
+}
+
 export type CourseDetails = {
   banner: Banner;
   included: Point[];
   description: string;
   planId: string;
+  plans: PlanLink[];
   testimonialIds: string[];
   // Test keys include their collection because assessment IDs are not global.
   videoTests: { videoId: string; testKey: string }[];
 };
 
 export function readDetails(course: { description?: string; courseDetails?: Partial<CourseDetails> }): CourseDetails {
+  const plans=planLinks(course.courseDetails) ?? [];
   return {
     banner: parseBanner(course.courseDetails?.banner) ?? "kidneys",
     included: parsePoints(course.courseDetails?.included) ?? [],
     description: course.description ?? "",
-    planId: course.courseDetails?.planId ?? "",
+    plans, planId: plans[0]?.id ?? "",
     testimonialIds: course.courseDetails?.testimonialIds ?? [],
     videoTests: course.courseDetails?.videoTests ?? [],
   };
@@ -62,9 +91,10 @@ export function readDetails(course: { description?: string; courseDetails?: Part
 export function validateDetails(input: CourseDetails, options: CourseOptions): CourseDetails | null {
   const included = parsePoints(input?.included);
   const banner = parseBanner(input?.banner);
-  if (!included || !banner) return null;
+  const plans=planLinks(input);
+  if (!included || !banner || !plans) return null;
   if (typeof input?.description !== "string" || input.description.length > 10000 ||
-      (input.planId !== "" && !options.plans.some(p => p.id === input.planId)) ||
+      plans.some(row=>!options.plans.some(p=>p.id===row.id)) ||
       !Array.isArray(input.testimonialIds) || !Array.isArray(input.videoTests)) return null;
 
   const testimonials = new Set(options.testimonials.map(t => t.id));
@@ -76,7 +106,7 @@ export function validateDetails(input: CourseDetails, options: CourseOptions): C
   return {
     banner, included,
     description: input.description.trim(),
-    planId: input.planId,
+    plans, planId: plans[0]?.id ?? "",
     testimonialIds: input.testimonialIds,
     videoTests: input.videoTests.map(({videoId, testKey}) => ({videoId, testKey})),
   };
