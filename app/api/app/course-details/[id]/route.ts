@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, {params}: {params: Promise<{id:strin
       links.length ? db.getAll(...links.map(link=>db.collection("pricingPlans").doc(link.id))) : [],
       testimonialIds.length ? db.getAll(...testimonialIds.map(key => db.collection("testimonials").doc(key))) : [],
     ]);
-    const plans = eligiblePlans(links,id,docs);
+    const plans = eligiblePlans(links,docs);
     return json({
       banner, included, enrolled, classes,
       plans, plan: plans[0] ?? null,

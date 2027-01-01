@@ -121,8 +121,8 @@ export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props)
               <input className={select} maxLength={120} value={link.note} aria-label={"Note for "+(plan?.title || link.id)}
                 placeholder="Optional note, e.g. Video Lectures or Tests"
                 onChange={e=>setPlans(draft.plans.map((p,i)=>i===index?{...p,note:e.target.value}:p))}/>
-              {(!plan?.active || !plan.includesCourse) && <p className="text-amber-800">
-                {!plan?"Remove this unavailable plan.":!plan.active?"Inactive plan. Hidden in the app.":"Hidden until this plan includes the course."}
+              {!plan?.active && <p className="text-amber-800">
+                {!plan?"Remove this unavailable plan.":"Inactive plan. Hidden in the app."}
               </p>}
             </div>;
           })}

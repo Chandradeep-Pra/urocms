@@ -55,12 +55,11 @@ function planLinks(details?: Partial<CourseDetails>): PlanLink[] | null {
   return result;
 }
 
-export function eligiblePlans(links:PlanLink[],courseId:string,docs:{id:string;get:(field:string)=>unknown}[]){
+export function eligiblePlans(links:PlanLink[],docs:{id:string;get:(field:string)=>unknown}[]){
   const byId=new Map(docs.map(doc=>[doc.id,doc]));
   return links.flatMap(({id,note})=>{
     const doc=byId.get(id);
-    const courses=doc?.get("accessScopes.courseIds");
-    if(doc?.get("isActive")!==true || !Array.isArray(courses) || !courses.includes(courseId))return [];
+    if(doc?.get("isActive")!==true)return [];
     return [{id,note,name:String(doc.get("name") || ""),description:String(doc.get("description") || "")}];
   });
 }

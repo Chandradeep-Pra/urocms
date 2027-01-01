@@ -39,7 +39,7 @@ export async function GET(req: NextRequest, {params}: {params:Promise<{id:string
     if (!course) return json({course:null});
     const {description,included,banner,plans:links} = readDetails(course.data());
     const docs=links.length ? await db.getAll(...links.map(link=>db.collection("pricingPlans").doc(link.id))) : [];
-    const plans=eligiblePlans(links,course.id,docs);
+    const plans=eligiblePlans(links,docs);
     return json({course:{
       title:course.get("title"), description, included, banner,
       plans, plan:plans[0] ?? null,
