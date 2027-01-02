@@ -244,6 +244,7 @@ Founder Urologics and Mentor FRCS Urology`,
 }
 
 export async function sendAnnouncementEmail(params: {
+  subject?: string;
   to: string;
   name?: string | null;
   title: string;
@@ -259,7 +260,7 @@ export async function sendAnnouncementEmail(params: {
   await transporter.sendMail({
     from: `"Urologics" <${user}>`,
     to: params.to,
-    subject: "Urologics Announcement 📣",
+    subject: params.subject?.trim() || "Urologics Announcement",
     text: `Dear ${memberName},
 
 ${params.title}

@@ -1,3 +1,4 @@
+import { appBanner } from "@/lib/server/appBanner";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { requireAppUser } from "@/lib/server/appSession";
@@ -19,7 +20,8 @@ export async function GET(req: NextRequest, {params}: {params: Promise<{id:strin
     const db = getAdminDb();
     const [doc,schedule] = await db.getAll(db.collection("courses").doc(id), db.collection("courseSchedules").doc(id));
     if (!doc.get("showOnApp")) return json({error:"Course unavailable."},404);
-    const {banner, included, plans:links, testimonialIds} = readDetails(doc.data() ?? {});
+    const {banner:savedBanner, included, plans:links, testimonialIds} = readDetails(doc.data() ?? {});
+    const banner = appBanner(savedBanner);
     const enrolled = context.getCourseAccess(course).allowed;
     const {upcoming} = timetable(schedule.data()?.classes ?? []);
     // This public-facing agenda never includes meeting URLs. Live join uses the member endpoint.

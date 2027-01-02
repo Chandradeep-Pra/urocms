@@ -86,6 +86,22 @@ test("featured plans preserve order and notes, reject invalid links and filter u
     assert.equal(details.validateDetails({...value,plans:bad},opts),null);
   }
   const doc=(id,active=true,courses=["c"])=>({id,get:k=>({isActive:active,"accessScopes.courseIds":courses,name:id})[k]});
-  assert.deepEqual(details.eligiblePlans(saved.plans,"c",[doc("p"),doc("q")]).map(p=>p.note),["Video Lectures","Tests"]);
-  assert.deepEqual(details.eligiblePlans(saved.plans,"c",[doc("p",false),doc("q",true,["other"])]),[]);
+  assert.deepEqual(details.eligiblePlans(saved.plans,[doc("p"),doc("q")]).map(p=>p.note),["Video Lectures","Tests"]);
+  assert.deepEqual(details.eligiblePlans(saved.plans,[doc("p",false),doc("q",true,["other"])]).map(p=>p.id),["q"]);
+});
+
+test("custom banners use the existing app image path and only allow our Cloudinary folder",async t=>{
+  const key="NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME";
+  const original=process.env[key];
+  t.after(()=>{if(original==null) delete process.env[key]; else process.env[key]=original});
+  process.env[key]="demo";
+  const url="https://res.cloudinary.com/demo/image/upload/v123/course-banners/sample.jpg";
+  const {appBanner}=load("lib/server/appBanner.ts");
+  const {GET}=load("app/course-banners/[file]/route.ts",{"@/lib/courseDetails":details});
+  const request=url=>GET(null,{params:Promise.resolve({file:appBanner(url)+".webp"})});
+  assert.equal(details.readDetails({courseDetails:{banner:url}}).banner,url);
+  assert.equal(appBanner("study"),"study");
+  assert.equal((await request(url)).headers.get("location"),url.replace("/v123","/w_1500,c_limit,f_webp,q_auto/v123"));
+  for(const bad of [url.replace("demo","other"),url.replace("course-banners","questions"),url.replace(".jpg",".svg")])
+    assert.equal((await request(bad)).status,404);
 });

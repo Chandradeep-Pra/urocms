@@ -9,6 +9,7 @@ import {
   preferences,
   transition,
   type Activity,
+  type Registration,
   type Group,
   type Action,
   type Selection,
@@ -33,6 +34,7 @@ type Event = {
   detail?: string;
   critical?: boolean;
   rollup?: string;
+  registrationEmail?: string;
 };
 
 // Called after source writes commit. Never publish these events to the student feed.
@@ -64,7 +66,7 @@ export async function notifyAdmin(event: Event) {
               id === eventId
                 ? undefined
                 : ((await tx.get(ref)).get("item") as Activity | undefined);
-            tx.create(receipt, { time });
+            tx.create(receipt, { time, itemId: id });
             if (
               prefs.muted.includes(event.group) ||
               (prefs.criticalOnly && !event.critical)
@@ -84,6 +86,11 @@ export async function notifyAdmin(event: Event) {
               archived: false,
               occurrences: (old?.occurrences || 0) + 1,
             };
+            if (event.rollup === "registration" && id !== eventId) {
+              tx.create(ref.collection("registrations").doc(eventId), {
+                name: event.preview, email: event.registrationEmail ?? "", time, url: event.url,
+              });
+            }
             tx.set(ref, indexed(item));
             tx.set(
               box,
@@ -111,6 +118,39 @@ export async function getItem(email: string, id: string) {
     (await mailbox(email).collection("items").doc(id).get()).get("item") || null
   );
 }
+export async function registrations(email:string, id:string): Promise<Registration[]> {
+  const item: Activity | null = await getItem(email,id);
+  if (!item || item.group !== "Users" || item.title !== "New registration" || item.occurrences < 2) return [];
+  const box = mailbox(email);
+  const saved = await box.collection("items").doc(id).collection("registrations").get();
+  const rows = new Map(saved.docs.map(d => [d.id, d.data() as Registration]));
+  // Legacy groups saved only the last name. Match profile completions to this inbox's receipts.
+  if (rows.size < item.occurrences) {
+    const start = Math.floor(item.time / 86400000) * 86400000;
+    const users = await getAdminDb().collection("users")
+      .where("profileCompletedAt", ">=", new Date(start - 60000).toISOString())
+      .where("profileCompletedAt", "<", new Date(start + 86400000).toISOString())
+      .select("name","email").get();
+    const candidates = users.docs.map(user => ({user,key:hash("Users:profile:" + user.id)}))
+      .filter(({key}) => !rows.has(key));
+    for (let i=0; i<candidates.length; i+=200) {
+      const batch = candidates.slice(i,i+200);
+      const receipts = await getAdminDb().getAll(...batch.map(({key}) => box.collection("events").doc(key)));
+      const individual = await getAdminDb().getAll(...batch.map(({key}) => box.collection("items").doc(key)));
+      receipts.forEach((receipt,j) => {
+        if (individual[j].exists || receipt.get("itemId")) return;
+        const time = receipt.get("time");
+        if (typeof time !== "number" || time < start || time > item.time) return;
+        const {user,key} = batch[j];
+        // Ungrouped registrations have their own item and must be excluded.
+        rows.set(key,{name:String(user.get("name") || ""),email:String(user.get("email") || ""),
+          time,url:"/dashboard/users/"+encodeURIComponent(user.id)});
+      });
+    }
+  }
+  return [...rows.values()].sort((a,b)=>b.time-a.time).slice(0,item.occurrences);
+}
+
 export async function summary(email: string): Promise<Summary> {
   const data = (await mailbox(email).get()).data();
   return {

@@ -3,6 +3,7 @@ import { requireAdminSession } from "@/lib/server/adminAccess";
 import {
   changeActivity,
   getItem,
+  registrations,
   listActivity,
   markRead,
   savePreferences,
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
   try {
     if (params.has("summary")) return json(await summary(session.email));
     const id = params.get("id");
+    if (id && params.has("registrations")) return /^[a-f0-9]{64}$/.test(id) ? json(await registrations(session.email,id)) : invalid();
     if (id)
       return /^[a-f0-9]{64}$/.test(id)
         ? json(await getItem(session.email, id))

@@ -1,3 +1,4 @@
+import { appBanner } from "@/lib/server/appBanner";
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { readDetails, eligiblePlans } from "@/lib/courseDetails";
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest, {params}: {params:Promise<{id:string
     }).sort((a,b)=>Number(b.direct)-Number(a.direct) || a.order-b.order || a.doc.id.localeCompare(b.doc.id));
     const course = matches[0]?.doc;
     if (!course) return json({course:null});
-    const {description,included,banner,plans:links} = readDetails(course.data());
+    const {description,included,banner:savedBanner,plans:links} = readDetails(course.data());
+    const banner = appBanner(savedBanner);
     const docs=links.length ? await db.getAll(...links.map(link=>db.collection("pricingPlans").doc(link.id))) : [];
     const plans=eligiblePlans(links,docs);
     return json({course:{

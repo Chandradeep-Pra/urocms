@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { adminFetch } from "@/lib/client/adminApi";
 
 export default function CoursesPage() {
+  const [uploadingBanner,setUploadingBanner] = useState(false);
   const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -36,22 +37,28 @@ export default function CoursesPage() {
   const [banner, setBanner] = useState<Banner>("kidneys");
   const [saving, setSaving] = useState(false);
 
-  const fetchCourses = async () => {
-    try {
-      setLoading(true);
-      const res = await adminFetch("/api/courses");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to fetch courses");
-      setCourses(data.courses || []);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to fetch courses");
-    } finally {
-      setLoading(false);
-    }
-  };
+  function loadCourses(signal?: AbortSignal) {
+    return adminFetch("/api/courses", {signal})
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to fetch courses");
+        if (!signal?.aborted) setCourses(data.courses || []);
+      })
+      .catch(error => {
+        if (!signal?.aborted) toast.error(error instanceof Error ? error.message : "Failed to fetch courses");
+      })
+      .finally(() => { if (!signal?.aborted) setLoading(false); });
+  }
+
+  function fetchCourses() {
+    setLoading(true);
+    return loadCourses();
+  }
 
   useEffect(() => {
-    fetchCourses();
+    const controller = new AbortController();
+    void loadCourses(controller.signal);
+    return () => controller.abort();
   }, []);
 
   const handleCreate = async () => {
@@ -172,7 +179,7 @@ export default function CoursesPage() {
                       className="min-h-[120px]"
                     />
                   </div>
-                  <CourseBanner title={form.title} value={banner} onChange={setBanner} />
+                  <CourseBanner onUploading={setUploadingBanner} title={form.title} value={banner} onChange={setBanner} />
                   <CoursePoints items={included} onChange={setIncluded} />
                   <CourseAccessTierSwitch
                     value={form.accessTier}
@@ -192,7 +199,7 @@ export default function CoursesPage() {
                       }
                     />
                   </div>
-                  <Button onClick={handleCreate} disabled={saving} className="w-full">
+                  <Button onClick={handleCreate} disabled={saving || uploadingBanner} className="w-full">
                     {saving ? "Creating..." : "Create Course"}
                   </Button>
                 </div>

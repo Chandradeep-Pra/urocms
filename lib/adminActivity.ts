@@ -33,6 +33,7 @@ export const defaults: Preferences = {
   criticalOnly: false,
   summaries: true,
 };
+export type Registration = { name:string; email:string; time:number; url:string };
 export type Activity = {
   id: string;
   group: Group;

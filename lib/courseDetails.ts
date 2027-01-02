@@ -5,8 +5,11 @@ export const courseBanners = [
   { id: "surgery", label: "Surgery" },
   { id: "study", label: "Study" },
 ] as const;
-export type Banner = typeof courseBanners[number]["id"];
+export type Banner = typeof courseBanners[number]["id"] | `https://res.cloudinary.com/${string}`;
 export function parseBanner(value: unknown): Banner | undefined {
+  if (typeof value === "string" && value.length <= 500 &&
+      /^https:\/\/res\.cloudinary\.com\/[\w-]+\/image\/upload\/v\d+\/course-banners\/[\w-]+\.(?:jpg|jpeg|png|webp)$/i.test(value)
+      && value.split("/")[3] === process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME) return value as Banner;
   return courseBanners.find(b => b.id === value)?.id;
 }
 

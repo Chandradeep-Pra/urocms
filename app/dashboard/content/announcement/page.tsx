@@ -52,6 +52,7 @@ export default function AnnouncementManager() {
 
   const [loading, setLoading] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [emailSubject,setEmailSubject] = useState("");
   const [sendOverEmail, setSendOverEmail] = useState(false);
   const [activeAnnouncements, setActiveAnnouncements] = useState<ActiveAnnouncement[]>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -60,21 +61,19 @@ export default function AnnouncementManager() {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
-  async function loadActiveAnnouncements() {
-    try {
-      const res = await adminFetch("/api/announcements", { cache: "no-store" });
-      const data = await res.json().catch(() => null);
-
-      if (res.ok) {
-        setActiveAnnouncements(data?.announcements ?? []);
-      }
-    } catch {
-      setActiveAnnouncements([]);
-    }
+  function loadActiveAnnouncements(signal?: AbortSignal) {
+    return adminFetch("/api/announcements", { cache: "no-store", signal })
+      .then(async res => {
+        const data = await res.json().catch(() => null);
+        if (res.ok && !signal?.aborted) setActiveAnnouncements(data?.announcements ?? []);
+      })
+      .catch(() => { if (!signal?.aborted) setActiveAnnouncements([]); });
   }
 
   useEffect(() => {
-    void loadActiveAnnouncements();
+    const controller = new AbortController();
+    void loadActiveAnnouncements(controller.signal);
+    return () => controller.abort();
   }, []);
 
   async function broadcastAnnouncement(
@@ -83,7 +82,7 @@ export default function AnnouncementManager() {
   ) {
     const response = await adminFetch(
       `/api/announcements/${encodeURIComponent(announcementId)}/broadcast`,
-      { method: "POST" }
+      { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({subject: emailSubject.trim()}) }
     );
 
     if (!response.ok) {
@@ -240,6 +239,7 @@ export default function AnnouncementManager() {
         mediaSrc: "",
       });
       setSendOverEmail(false);
+      setEmailSubject("");
     } catch (error) {
       toast.error(
         announcementPublished
@@ -462,6 +462,11 @@ export default function AnnouncementManager() {
             </span>
           </span>
         </label>
+        {sendOverEmail && <label className="block space-y-2 text-sm font-medium">
+          <span>Email subject</span>
+          <Input value={emailSubject} maxLength={150} disabled={loading}
+            onChange={event=>setEmailSubject(event.target.value)} placeholder="Urologics Announcement" />
+        </label>}
 
         <Button
           onClick={publishAnnouncement}

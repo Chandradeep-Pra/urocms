@@ -174,6 +174,32 @@ function Tools({
   );
 }
 
+function RegistrationList({item}:{item:Activity}) {
+  const [rows,setRows] = useState<import("@/lib/adminActivity").Registration[]>();
+  const [failed,setFailed] = useState(false);
+  useEffect(()=>{
+    const controller = new AbortController();
+    request<import("@/lib/adminActivity").Registration[]>("?registrations=1&id="+item.id,undefined,controller.signal)
+      .then(data=>{if(!controller.signal.aborted)setRows(data)})
+      .catch(()=>{if(!controller.signal.aborted)setFailed(true)});
+    return ()=>controller.abort();
+  },[item.id]);
+  if (failed) return <p role="alert">Could not load registrations.</p>;
+  if (!rows) return <p role="status">Loading registrations…</p>;
+  return <div className="min-w-0 divide-y divide-slate-100">
+    {rows.map(row=><Link key={row.url} href={row.url} className="block break-words py-3 hover:text-teal-700">
+      <span className="block text-sm font-semibold">{row.name || "View profile"}</span>
+      <span className="block text-sm">{row.email}</span>
+      <time className="text-xs text-slate-500">{new Date(row.time).toLocaleString()}</time>
+    </Link>)}
+    {rows.length < item.occurrences && <p className="py-2 text-xs">Recovered {rows.length} of {item.occurrences} registrations.</p>}
+  </div>;
+}
+
+function grouped(item:Activity) {
+  return item.group==="Users" && item.title==="New registration" && item.occurrences>1;
+}
+
 function dateLimit(value: string, next = false) {
   const date = new Date(value + "T00:00:00");
   if (next) date.setDate(date.getDate() + 1);
@@ -618,9 +644,9 @@ function Workspace({
                                 (i.unread ? "font-semibold" : "text-slate-700")
                               }
                             >
-                              {i.title}
+                              {grouped(i) ? i.occurrences+" new registrations" : i.title}
                             </span>
-                            {i.occurrences > 1 && (
+                            {!grouped(i) && i.occurrences > 1 && (
                               <span className="text-xs font-semibold text-teal-700">
                                 ×{i.occurrences}
                               </span>
@@ -688,12 +714,16 @@ function Workspace({
             </div>
             <div>
               <h2 className="break-words text-lg font-semibold">
-                {selected.title}
+                {grouped(selected) ? selected.occurrences+" new registrations" : selected.title}
               </h2>
               <p className="mt-1 text-xs text-slate-500">
                 {new Date(selected.time).toLocaleString()}
               </p>
             </div>
+            {grouped(selected) ? <>
+              <Tools item={selected} act={act} />
+              <RegistrationList key={selected.id+selected.time} item={selected} />
+            </> : <>
             {selected.occurrences > 1 && (
               <p className="text-xs text-teal-700">
                 {selected.occurrences} events · Latest shown
@@ -715,6 +745,7 @@ function Workspace({
                   : "source"}
               <ArrowUpRight size={15} />
             </Link>
+            </>}
           </aside>
         )}
       </div>

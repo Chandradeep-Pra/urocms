@@ -24,6 +24,7 @@ type Props = {
 
 export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props) {
   const url = "/api/courses/" + encodeURIComponent(course.id) + "/details";
+  const [uploadingBanner,setUploadingBanner] = useState(false);
   const [options, setOptions] = useState<CourseOptions>();
   const [saved, setSaved] = useState<CourseDetails>();
   const [draft, setDraft] = useState<CourseDetails>();
@@ -58,7 +59,7 @@ export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props)
   if (error) return <div className={panel}>{error} <Button onClick={() => setRetry(retry+1)}>Retry</Button></div>;
   if (!options || !draft || !saved) return <p role="status">Loading course details…</p>;
 
-  const update = (change: Partial<CourseDetails>) => setDraft({...draft, ...change});
+  const update = (change: Partial<CourseDetails>) => setDraft(prev => prev ? {...prev, ...change} : prev);
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
   const setPlans = (plans:CourseDetails["plans"]) => update({plans,planId:plans[0]?.id ?? ""});
   const selected = draft.testimonialIds;
@@ -97,12 +98,12 @@ export function CourseDetailsEditor({course, saving, setSaving, onSaved}: Props)
       <span className="text-slate-500" role="status">{dirty ? "Unsaved changes" : "All fields are optional"}</span>
       <div className="flex gap-2">
         {dirty && <Button variant="outline" onClick={() => setDraft(saved)}>Discard</Button>}
-        <Button disabled={!dirty || saving} onClick={save} className="bg-teal-700 text-white hover:bg-teal-800">Save details</Button>
+        <Button disabled={!dirty || saving || uploadingBanner} onClick={save} className="bg-teal-700 text-white hover:bg-teal-800">Save details</Button>
       </div>
     </div>
     <div className="grid items-start gap-4 lg:grid-cols-[1.2fr_1fr]">
       <div className={panel}>
-        <CourseBanner title={course.title} value={draft.banner} onChange={banner => update({banner})} />
+        <CourseBanner onUploading={setUploadingBanner} title={course.title} value={draft.banner} onChange={banner => update({banner})} />
         <h2 className="text-base font-semibold">About the course</h2>
         <Textarea aria-label="Course description" className="min-h-36" placeholder="What will students learn?"
           maxLength={10000} value={draft.description} onChange={e => update({description:e.target.value})}/>

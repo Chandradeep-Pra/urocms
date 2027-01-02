@@ -54,6 +54,8 @@ export async function POST(
   const { response } = await requireAdminSession(req);
   if (response) return response;
 
+  const body = await req.json().catch(() => null);
+  const subject = normalizeString(body?.subject).replace(/[\r\n]+/g, " ").slice(0,150);
   const { id } = await context.params;
   const announcementDoc = await getAdminDb().collection("announcements").doc(id).get();
 
@@ -97,6 +99,7 @@ export async function POST(
               to: recipient.email,
               name: recipient.name,
               title,
+              subject,
               description,
             });
             sent += 1;

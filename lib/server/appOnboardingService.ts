@@ -254,7 +254,7 @@ export async function completeAppUserProfile(input: CompleteProfileInput) {
 
   const { firstCompletion, ...profile } = result;
   if (firstCompletion) await notifyAdmin({ group: "Users", key: "profile:" + profile.uid, title: "New registration",
-    preview: profile.name, url: "/dashboard/users/" + encodeURIComponent(profile.uid), rollup: "registration" });
+    registrationEmail: profile.email ?? "", preview: profile.name, url: "/dashboard/users/" + encodeURIComponent(profile.uid), rollup: "registration" });
   return profile;
 }
 

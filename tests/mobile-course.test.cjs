@@ -123,17 +123,18 @@ test("verified Google sign-in keeps existing membership and new accounts stay gu
   assert.equal((await login()).status,403);
 });
 
-test("course schedule never leaks meeting links and an unrelated plan is excluded",async()=>{
+test("course schedule never leaks meeting links and an active featured plan can be shown without granting access",async()=>{
   let enrolled=false;
   const doc = data=>({exists:true,get:key=>data[key],data:()=>data});
   const route=load("app/api/app/course-details/[id]/route.ts",{
     "next/server":{NextResponse:{json:body=>body}},
     "@/lib/server/appSession":{requireAppUser:async()=>({user:{uid:"u"}})},
     "@/lib/server/appContentAccess":{buildAppContentAccessContext:async()=>({courses:[{id:"course",showOnApp:true}],getCourseAccess:()=>({allowed:enrolled})})},
+    "@/lib/server/appBanner":load("lib/server/appBanner.ts"),
     "@/lib/courseDetails":load("lib/courseDetails.ts"),"@/lib/liveClasses":load("lib/liveClasses.ts"),
     "@/lib/firebaseAdmin":{getAdminDb:()=>({
       collection:()=>({doc:()=>({get:async()=>doc({isActive:true,"accessScopes.courseIds":["other"]})})}),
-      getAll:()=>[doc({showOnApp:true,courseDetails:{planId:"p"}}),doc({classes:[{name:"Live",zone:"Europe/London",endsAt:"2999-01-01",zoomUrl:"private"}]})],
+      getAll:(...refs)=>refs.length===1 ? [{id:"p",...doc({isActive:true,"accessScopes.courseIds":["other"]})}] : [doc({showOnApp:true,courseDetails:{planId:"p"}}),doc({classes:[{name:"Live",zone:"Europe/London",endsAt:"2999-01-01",zoomUrl:"private"}]})],
     })},
   });
   for (enrolled of [false,true]) {
@@ -141,7 +142,7 @@ test("course schedule never leaks meeting links and an unrelated plan is exclude
     assert.equal(data.enrolled,enrolled);
     assert.equal(data.classes[0].name,"Live");
     assert.equal(JSON.stringify(data).includes("private"),false);
-    assert.ok(!data.plan);
+    assert.equal(data.plan?.id,enrolled ? undefined : "p");
   }
 });
 

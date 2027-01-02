@@ -29,7 +29,7 @@ const event = {
   preview: "Course fees",
   url: "/dashboard/system/feedbacks",
 };
-function setup() {
+function setup(legacy=false) {
   const docs = new Map();
   function collection(path) {
     const predicates = [];
@@ -43,6 +43,10 @@ function setup() {
           get: () => snapshot(key),
           set: (value) => docs.set(key, { ...docs.get(key), ...value }),
         };
+      },
+      select(){return this},
+      get() {
+        return {docs:[...docs.keys()].filter(k=>k.startsWith(path+"/")).map(snapshot).filter(d=>predicates.every(p=>p(d)))};
       },
       orderBy(name, order) {
         field = name;
@@ -76,6 +80,7 @@ function setup() {
   function snapshot(key) {
     const row = docs.get(key);
     return {
+      id:key.split("/").pop(),
       ref: { key },
       exists: !!row,
       data: () => row,
@@ -86,6 +91,8 @@ function setup() {
     get: (ref) => ref.get(),
     getAll: (...refs) => refs.map((ref) => ref.get()),
     create(ref, value) {
+      if(legacy && ref.key.includes("/registrations/")) return;
+      if(legacy && ref.key.includes("/events/")) value={time:value.time};
       assert.equal(docs.has(ref.key), false);
       docs.set(ref.key, value);
     },
@@ -100,7 +107,8 @@ function setup() {
       docs.set(ref.key, options?.merge ? { ...prev, ...value } : value);
     },
   };
-  const db = { collection, runTransaction: (fn) => fn(tx) };
+  if(legacy) for(const name of ["alice","bob","unrelated"]) docs.set("users/"+name,{name,email:name+"@example.org",profileCompletedAt:new Date().toISOString()});
+  const db = { collection, getAll:tx.getAll, runTransaction: (fn) => fn(tx) };
   return load("lib/server/adminActivity.ts", {
     "server-only": {},
     "firebase-admin/firestore": { FieldValue: { increment: (n) => n } },
@@ -293,4 +301,37 @@ test("filter by date and read state, and restore archived records", async () => 
     (await api.listActivity(admins[0], { view: "All" })).items.length,
     1,
   );
+});
+
+for(const legacy of [true,false]) test("grouped registrations retain unique profiles, legacy="+legacy,async()=>{
+  const api=setup(legacy);
+  await api.savePreferences(admins[1],{...model.defaults,summaries:false});
+  for(const uid of ["alice","bob","alice"]) {
+    await api.notifyAdmin({group:"Users",key:"profile:"+uid,rollup:"registration",title:"New registration",
+      preview:uid,registrationEmail:uid+"@example.org",url:"/dashboard/users/"+uid});
+  }
+  const {items}=await api.listActivity(admins[0],{view:"All"});
+  assert.equal(items.length,1);
+  const rows=await api.registrations(admins[0],items[0].id);
+  assert.deepEqual(rows.map(r=>r.name).sort(),["alice","bob"]);
+  for(const r of rows){
+    assert.equal(r.email,r.name+"@example.org");
+    assert.equal(r.url,"/dashboard/users/"+r.name);
+    assert.ok(r.time);
+  }
+  assert.deepEqual(await api.registrations(admins[1],items[0].id),[]);
+});
+
+test("announcement mail uses a custom subject or the default",async t=>{
+  const sent=[];
+  for(const key of ["EMAIL_USER","EMAIL_PASS"]){
+    const original=process.env[key];
+    t.after(()=>{if(original==null) delete process.env[key]; else process.env[key]=original});
+    process.env[key]="mock";
+  }
+  const email=load("lib/server/emailService.ts",{nodemailer:{createTransport:()=>({sendMail:m=>sent.push(m)})}});
+  for(const subject of [undefined,"   "," Live class "])
+    await email.sendAnnouncementEmail({subject,to:"test@example.org",title:"Course updates",description:"Schedule"});
+  assert.deepEqual(sent.map(m=>m.subject),["Urologics Announcement","Urologics Announcement","Live class"]);
+  assert.ok(sent.every(m=>m.text.includes("Course updates")));
 });
